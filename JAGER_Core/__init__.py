@@ -1,1 +1,0 @@
-"""JÄGER core package."""
