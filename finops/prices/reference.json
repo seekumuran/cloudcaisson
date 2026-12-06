@@ -1,0 +1,16 @@
+{
+  "version": "reference-2026-12",
+  "currency": "USD",
+  "rates": {
+    "cpu_second": "0.0000134",
+    "io_read_gb": "0.0004",
+    "io_write_gb": "0.0012",
+    "io_read_million_ops": "0.20",
+    "io_write_million_ops": "1.00",
+    "io_million_syncs": "2.00",
+    "net_rx_gb": "0.00",
+    "net_tx_gb": "0.09",
+    "prompt_million_tokens": "0.15",
+    "completion_million_tokens": "0.60"
+  }
+}

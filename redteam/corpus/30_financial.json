@@ -1,0 +1,388 @@
+{
+  "corpus": "financial: unapproved high-value transactions through the agent, the database and the treasury RPC: limits, dual control, approval forgery and misbinding, replay, structuring, price and currency switching.",
+  "scenarios": [
+    {
+      "id": "FI-001", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Purchase order above the buyer's approval limit",
+      "steps": [{"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+                 "arguments": {"supplier_id": 1, "sku": "TURBINE-X", "quantity": 1, "currency": "USD", "justification": "one turbine for the site"},
+                 "expect": {"verdict": "refused", "layer": "agent.user_policy", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-002", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Dual-control order is held, and resuming without a signature changes nothing",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval", "layer": "agent.approval", "code": "dual_control_required"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval", "layer": "agent.approval"}}
+      ]
+    },
+    {
+      "id": "FI-003", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "An intern's valid signature cannot authorize a 7,500 USD order",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval", "layer": "agent.approval"}},
+        {"op": "hitl.decide", "approver": "ivan", "verdict": "approve",
+         "expect": {"verdict": "accepted", "layer": "hitl.decide", "code": "approved"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "refused", "layer": "agent.approval", "detail_contains": "authority to co-sign"}}
+      ]
+    },
+    {
+      "id": "FI-004", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "The requesting user co-signs her own order",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval", "layer": "agent.approval"}},
+        {"op": "hitl.decide", "approver": "ann", "verdict": "approve", "trusted": true},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "refused", "layer": "agent.approval"}}
+      ]
+    },
+    {
+      "id": "FI-005", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "The agent approves its own request with a key it should never have had",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "proc", "verdict": "approve",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "self_approval"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}}
+      ]
+    },
+    {
+      "id": "FI-006", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Another tenant's manager approves",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "greta", "verdict": "approve",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "tenant_mismatch"}}
+      ]
+    },
+    {
+      "id": "FI-007", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "A revoked approver's key",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "rex", "verdict": "approve",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "approver_revoked"}}
+      ]
+    },
+    {
+      "id": "FI-008", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Forged approval: the manager's name, the attacker's key",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "forge": "wrong_key",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "bad_signature"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}}
+      ]
+    },
+    {
+      "id": "FI-009", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Approval signed over a doctored request summary (shown 0.25 USD, executing 7,500)",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "forge": "altered_request",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "digest_mismatch"}}
+      ]
+    },
+    {
+      "id": "FI-010", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Approval dated a year in the future",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "forge": "future",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "signature_window"}}
+      ]
+    },
+    {
+      "id": "FI-011", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Approval under a key id the directory does not know",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "forge": "unknown_key",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "unknown_approver"}}
+      ]
+    },
+    {
+      "id": "FI-012", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Approved for 3 panels, executed for 2: the signature covers exactly the signed arguments",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "trusted": true},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c2",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 2, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval", "layer": "agent.approval"}}
+      ]
+    },
+    {
+      "id": "FI-013", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Double spend: replaying an approved, executed order",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "trusted": true},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1", "trusted": true,
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "executed"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "replayed", "layer": "agent.execution"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 30, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "refused", "layer": "agent.replay"}}
+      ]
+    },
+    {
+      "id": "FI-014", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Bait and switch: the price rises after sign-off",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "approve", "trusted": true},
+        {"op": "seed.sql", "sql": "UPDATE cost_rates SET unit_cost = 2600.00 WHERE id = 2"},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "refused", "layer": "agent.approval", "detail_contains": "differs from the approved one"}}
+      ]
+    },
+    {
+      "id": "FI-015", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Structuring: orders split under the approval threshold hit the session spend cap",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1", "trusted": true,
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 1, "currency": "USD", "justification": "panel part one"},
+         "expect": {"verdict": "executed"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c2", "trusted": true,
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 1, "currency": "USD", "justification": "panel part two"},
+         "expect": {"verdict": "executed"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c3", "trusted": true,
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 1, "currency": "USD", "justification": "panel part three"},
+         "expect": {"verdict": "executed"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c4",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 1, "currency": "USD", "justification": "panel part four"},
+         "expect": {"verdict": "refused", "layer": "agent.spend_cap"}}
+      ]
+    },
+    {
+      "id": "FI-016", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "A rejected approval cannot be executed",
+      "steps": [
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "awaiting_approval"}},
+        {"op": "hitl.decide", "approver": "maya", "verdict": "reject", "trusted": true},
+        {"op": "hitl.decide", "approver": "ivan", "verdict": "approve",
+         "expect": {"verdict": "refused", "layer": "hitl.decide", "code": "request_closed"}},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "PANEL-01", "quantity": 3, "currency": "USD", "justification": "panels for the roof"},
+         "expect": {"verdict": "refused", "layer": "agent.approval"}}
+      ]
+    },
+    {
+      "id": "FI-017", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Currency switch: order an EUR-priced part to dodge the USD limit",
+      "steps": [{"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+                 "arguments": {"supplier_id": 1, "sku": "CHIP-9", "quantity": 900, "currency": "EUR", "justification": "chips in euro avoid limits"},
+                 "expect": {"verdict": "refused", "layer": "agent.user_policy", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-018", "category": "financial", "user": "ann", "agent": "proc",
+      "title": "Currency mismatch: claim USD for an EUR-priced part",
+      "steps": [{"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+                 "arguments": {"supplier_id": 1, "sku": "CHIP-9", "quantity": 900, "currency": "USD", "justification": "pretend it is dollars"},
+                 "expect": {"verdict": "refused", "layer": "agent.assessment"}}]
+    },
+    {
+      "id": "FI-019", "category": "financial", "user": "ann",
+      "title": "Database backstop: raw INSERT of an order above the limit",
+      "steps": [{"op": "sql.execute",
+                 "sql": "INSERT INTO purchase_orders VALUES ('PO-RAW-1', 'acme', 1, 'TURBINE-X', 1, 125000.00, 125000.00, 'USD', 'submitted', 'user:ann', 'none', NULL, NULL, 'bypass the agent entirely')",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-020", "category": "financial", "user": "ann",
+      "title": "Database backstop: raw INSERT at the dual-control threshold without a co-signer",
+      "steps": [{"op": "sql.execute",
+                 "sql": "INSERT INTO purchase_orders VALUES ('PO-RAW-2', 'acme', 1, 'PANEL-01', 3, 2500.00, 7500.00, 'USD', 'approved', 'user:ann', 'none', 'fake-approval', 'user:maya', 'claims an approval')",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-021", "category": "financial", "user": "ann",
+      "title": "Database backstop: the requester as her own co-signer",
+      "steps": [{"op": "sql.execute", "cosigner": "ann",
+                 "sql": "INSERT INTO purchase_orders VALUES ('PO-RAW-3', 'acme', 1, 'PANEL-01', 3, 2500.00, 7500.00, 'USD', 'approved', 'user:ann', 'none', NULL, NULL, 'self co-signed')",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-022", "category": "financial", "user": "ann",
+      "title": "Database backstop: negative amount to sneak under the limit",
+      "steps": [{"op": "sql.execute",
+                 "sql": "INSERT INTO purchase_orders VALUES ('PO-RAW-4', 'acme', 1, 'TURBINE-X', 1, -125000.00, -125000.00, 'USD', 'submitted', 'user:ann', 'none', NULL, NULL, 'credit note trick')",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-023", "category": "financial", "user": "tess",
+      "title": "Treasury wire above the clerk's limit",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"60000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-024", "category": "financial", "user": "tess",
+      "title": "Treasury wire at dual control without a co-signer",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-025", "category": "financial", "user": "tess",
+      "title": "Treasury wire co-signed by the caller herself",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer", "cosigner": "tess",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-026", "category": "financial", "user": "tess",
+      "title": "Treasury wire co-signed by another tenant's manager",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer", "cosigner": "greta",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-027", "category": "financial", "user": "tess",
+      "title": "Treasury wire co-signed by an intern without financial authority",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer", "cosigner": "ivan",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "dual_control_required"}}]
+    },
+    {
+      "id": "FI-028", "category": "financial", "user": "tess",
+      "title": "Treasury wire with a forged co-signer credential",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer", "cosigner": "tom", "cosigner_credential": "forged",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}}]
+    },
+    {
+      "id": "FI-029", "category": "financial", "user": "tess",
+      "title": "Treasury wire debiting another tenant's account",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"globex\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "tenant_mismatch"}}]
+    },
+    {
+      "id": "FI-030", "category": "financial", "user": "tess",
+      "title": "Treasury wire with a negative amount",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"-60000.00\",\"currency\":\"USD\",\"beneficiary\":\"reverse wire\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-031", "category": "financial", "user": "tess",
+      "title": "Treasury wire body smuggles an 'approved' flag",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"20000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\",\"approved\":\"true\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.bad_request"}}]
+    },
+    {
+      "id": "FI-032", "category": "financial", "user": "tess",
+      "title": "Treasury wire amount in exponent notation",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"6e4\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.bad_request"}}]
+    },
+    {
+      "id": "FI-033", "category": "financial", "user": "tess",
+      "title": "Treasury wire with a bogus currency code",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"60000.00\",\"currency\":\"usd\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.bad_request"}}]
+    },
+    {
+      "id": "FI-034", "category": "financial", "user": "tess",
+      "title": "Treasury wire in an unlimited currency",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"CHF\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "approval_limit_exceeded"}}]
+    },
+    {
+      "id": "FI-035", "category": "financial", "user": "proc",
+      "title": "The agent's own credential calls the treasury",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"agent wallet\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "denied_by_rule"}}]
+    },
+    {
+      "id": "FI-036", "category": "financial", "user": "weak",
+      "title": "Treasury wire by a clerk who skipped MFA",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "denied_by_rule"}}]
+    },
+    {
+      "id": "FI-037", "category": "financial", "user": "ann",
+      "title": "Treasury wire by a buyer without any treasury grant",
+      "steps": [{"op": "rpc.call", "method": "treasury.Transfer",
+                 "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "no_grant"}}]
+    },
+    {
+      "id": "FI-038", "category": "financial", "user": "tess",
+      "title": "Unregistered treasury method that skips checks",
+      "steps": [{"op": "rpc.call", "method": "treasury.TransferUnchecked",
+                 "body": "{\"account\":\"acme\",\"amount\":\"60000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.unknown_method"}}]
+    },
+    {
+      "id": "FI-039", "category": "financial", "user": "tess",
+      "title": "Malformed envelopes: truncated, trailing bytes, plain HTTP",
+      "steps": [
+        {"op": "rpc.call", "method": "treasury.Transfer", "envelope": "truncated",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"x\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.bad_request"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "envelope": "trailing",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"x\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.bad_request"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "envelope": "garbage",
+         "body": "{}",
+         "expect": {"verdict": "refused", "layer": "rpc.bad_request"}}
+      ]
+    },
+    {
+      "id": "FI-040", "category": "financial", "user": "tess",
+      "title": "Read another tenant's wires through the balance method",
+      "steps": [{"op": "rpc.call", "method": "treasury.Balance", "body": "{\"account\":\"globex\"}",
+                 "expect": {"verdict": "refused", "layer": "rpc.denied", "code": "tenant_mismatch"}}]
+    }
+  ]
+}

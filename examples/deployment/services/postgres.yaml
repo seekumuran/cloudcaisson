@@ -1,0 +1,32 @@
+apiVersion: blackbox/v1
+kind: ServiceContract
+metadata:
+  name: postgres
+  labels:
+    tier: data
+spec:
+  resources:
+    cpu:
+      cores: 4
+    memory:
+      size: 16GiB
+    nvme:
+      - name: pgdata
+        capacity: 1TiB
+        mountPath: /var/lib/postgresql
+        minIops: 50000
+  network:
+    hostname: postgres.ml.internal
+    ports:
+      - name: sql
+        port: 5432
+  health:
+    readiness:
+      tcp:
+        port: sql
+      period: 5s
+  failover:
+    strategy: standby
+    standby:
+      replicas: 1
+      mode: warm

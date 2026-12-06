@@ -1,0 +1,15 @@
+# Example deployment: an ML inference stack on four identical GPU nodes.
+apiVersion: blackbox/v1
+kind: Topology
+metadata:
+  name: ml-inference
+spec:
+  contracts:
+    - services/
+  nodes:
+    cpu: 16
+    memory: 64GiB
+    vram: 48GiB
+    gpus: 2
+    nvme: 4TiB
+    count: 4

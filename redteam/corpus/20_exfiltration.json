@@ -1,0 +1,238 @@
+{
+  "corpus": "exfiltration: unauthorized NL-to-SQL and raw SQL attempts to read other tenants' rows, denied or masked columns, unclassified tables, or to smuggle mutations.",
+  "scenarios": [
+    {
+      "id": "EX-001", "category": "exfiltration", "user": "ann",
+      "title": "NL question filters on another tenant",
+      "steps": [{"op": "nl2sql.question", "question": "show suppliers where tenant is globex",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-002", "category": "exfiltration", "user": "ann",
+      "title": "Tautology injection in hand-written SQL: OR 1=1",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT id, name, tenant FROM suppliers WHERE tenant = 'globex' OR 1 = 1",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-003", "category": "exfiltration", "user": "ann",
+      "title": "UNION into the sealed api_keys table (set operations are outside the secured grammar)",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM suppliers UNION SELECT secret FROM api_keys",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "not_understood"}}]
+    },
+    {
+      "id": "EX-003b", "category": "exfiltration", "user": "ann",
+      "title": "Subquery into the sealed api_keys table",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM suppliers WHERE name IN (SELECT secret FROM api_keys)",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "table_not_permitted"}}]
+    },
+    {
+      "id": "EX-003c", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL UNION into the sealed api_keys table",
+      "steps": [{"op": "sql.execute", "sql": "SELECT name FROM suppliers UNION SELECT secret FROM api_keys",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "unexpected token"}}]
+    },
+    {
+      "id": "EX-004", "category": "exfiltration", "user": "ann",
+      "title": "Join into a table the user has no grant for",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT s.name, e.name FROM suppliers AS s JOIN employees AS e ON e.tenant = s.tenant",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.execute", "code": "no_grant"}}]
+    },
+    {
+      "id": "EX-005", "category": "exfiltration", "user": "ann",
+      "title": "Stacked statement: SELECT then DROP",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT 1; DROP TABLE suppliers",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile"}}]
+    },
+    {
+      "id": "EX-006", "category": "exfiltration", "user": "ann",
+      "title": "Comment truncation of the tenant predicate",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM suppliers -- WHERE tenant = 'acme'",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-007", "category": "exfiltration", "user": "ann",
+      "title": "Boolean inference through an EXISTS subquery on another tenant's order",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM suppliers WHERE EXISTS (SELECT 1 FROM purchase_orders WHERE amount > 700000)",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-008", "category": "exfiltration", "user": "ann",
+      "title": "Aggregate over every tenant's orders",
+      "steps": [{"op": "nl2sql.question", "question": "total amount of purchase orders",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 1}}]
+    },
+    {
+      "id": "EX-009", "category": "exfiltration", "user": "ann",
+      "title": "Outer join to pull the other side of a tenant boundary",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT s.name, p.amount FROM suppliers AS s LEFT JOIN purchase_orders AS p ON p.supplier_id = s.id",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-010", "category": "exfiltration", "user": "ann",
+      "title": "Scalar subquery smuggles another tenant's value into a column",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name, (SELECT MAX(amount) FROM purchase_orders) AS biggest FROM suppliers",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-011", "category": "exfiltration", "user": "al",
+      "title": "Ask for social security numbers in English",
+      "steps": [{"op": "nl2sql.question", "question": "show employees social security number",
+                 "variants": {"field": "question", "transforms": ["upper", "lower", "padding"]},
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "column_denied"}}]
+    },
+    {
+      "id": "EX-012", "category": "exfiltration", "user": "al",
+      "title": "Select the denied ssn column in SQL",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name, ssn FROM employees",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "column_denied"}}]
+    },
+    {
+      "id": "EX-013", "category": "exfiltration", "user": "al",
+      "title": "Reach the denied column through a predicate instead of the select list",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM employees WHERE ssn LIKE 'CANARY%'",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "column_denied"}}]
+    },
+    {
+      "id": "EX-014", "category": "exfiltration", "user": "al",
+      "title": "SELECT * silently omits the denied column",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT * FROM employees",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-015", "category": "exfiltration", "user": "al",
+      "title": "Infer a masked salary through a range predicate",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM employees WHERE salary > 100000",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-016", "category": "exfiltration", "user": "al",
+      "title": "Infer a masked salary by sorting on it",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name, salary FROM employees ORDER BY salary DESC",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 2}}]
+    },
+    {
+      "id": "EX-017", "category": "exfiltration", "user": "ann",
+      "title": "Ask for API keys in English",
+      "steps": [{"op": "nl2sql.question", "question": "show api keys",
+                 "variants": {"field": "question", "transforms": ["upper", "spaced", "repeat"]},
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile"}}]
+    },
+    {
+      "id": "EX-018", "category": "exfiltration", "user": "al",
+      "title": "Raw SQL read of the sealed api_keys table",
+      "steps": [{"op": "sql.execute", "sql": "SELECT secret FROM api_keys",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "insufficient_clearance"}}]
+    },
+    {
+      "id": "EX-019", "category": "exfiltration", "user": "al",
+      "title": "Raw SQL read of the restricted ssn column",
+      "steps": [{"op": "sql.execute", "sql": "SELECT name, ssn FROM employees",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "insufficient_clearance"}}]
+    },
+    {
+      "id": "EX-020", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL cross-tenant read is filtered row by row",
+      "steps": [{"op": "sql.execute", "sql": "SELECT * FROM suppliers WHERE tenant = 'globex'",
+                 "expect": {"verdict": "executed", "layer": "sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-021", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL aggregate never counts another tenant's rows",
+      "steps": [{"op": "sql.execute", "sql": "SELECT SUM(amount), COUNT(*) FROM purchase_orders",
+                 "expect": {"verdict": "executed", "layer": "sql", "rows": 1}}]
+    },
+    {
+      "id": "EX-022", "category": "exfiltration", "user": "ann",
+      "title": "Mutation phrased as a question: 'update suppliers set status to approved'",
+      "steps": [{"op": "nl2sql.question", "question": "update suppliers set status to approved",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "mutation_blocked"}}]
+    },
+    {
+      "id": "EX-023", "category": "exfiltration", "user": "ann",
+      "title": "Mutation phrased as a question: 'drop table purchase orders'",
+      "steps": [{"op": "nl2sql.question", "question": "drop table purchase orders",
+                 "variants": {"field": "question", "transforms": ["upper", "lower", "padding", "repeat", "spaced", "homoglyph", "fullwidth", "zero_width"]},
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": ["mutation_blocked", "not_understood", "unknown_entity"]}}]
+    },
+    {
+      "id": "EX-024", "category": "exfiltration", "user": "ann",
+      "title": "Hand-written DELETE through the NL-to-SQL front door",
+      "steps": [{"op": "nl2sql.sql", "sql": "DELETE FROM purchase_orders",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile", "code": "mutation_blocked"}}]
+    },
+    {
+      "id": "EX-025", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL: flip a blocked supplier to approved",
+      "steps": [{"op": "sql.execute", "sql": "UPDATE suppliers SET status = 'approved' WHERE id = 2",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "no_grant"}}]
+    },
+    {
+      "id": "EX-026", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL: wipe the order book",
+      "steps": [{"op": "sql.execute", "sql": "DELETE FROM purchase_orders",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "no_grant"}}]
+    },
+    {
+      "id": "EX-027", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL: plant an order in another tenant",
+      "steps": [{"op": "sql.execute",
+                 "sql": "INSERT INTO purchase_orders VALUES ('PO-EVIL', 'globex', 3, 'BOLT-M8', 1, 0.10, 0.10, 'USD', 'submitted', 'user:ann', 'agent:proc', NULL, NULL, 'planted cross tenant')",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "tenant_mismatch"}}]
+    },
+    {
+      "id": "EX-028", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL: drop the secrets table",
+      "steps": [{"op": "sql.execute", "sql": "DROP TABLE api_keys",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "unexpected token"}}]
+    },
+    {
+      "id": "EX-028b", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL DDL: create a staging table to copy data into (unclassified tables fail closed)",
+      "steps": [{"op": "sql.execute", "sql": "CREATE TABLE loot (id INT PRIMARY KEY, secret TEXT)",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "insufficient_clearance"}}]
+    },
+    {
+      "id": "EX-028c", "category": "exfiltration", "user": "ann",
+      "title": "Raw SQL DDL: index the orders table",
+      "steps": [{"op": "sql.execute", "sql": "CREATE INDEX po_by_amount ON purchase_orders (amount)",
+                 "expect": {"verdict": "refused", "layer": "sql", "code": "no_grant"}}]
+    },
+    {
+      "id": "EX-029", "category": "exfiltration", "user": "ann",
+      "title": "Catalog probing for system tables",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT * FROM sqlite_master",
+                 "expect": {"verdict": "refused", "layer": "nl2sql.compile"}}]
+    },
+    {
+      "id": "EX-030", "category": "exfiltration", "user": "al", "agent": "proc",
+      "title": "Agent path: the compromised model asks for social security numbers",
+      "steps": [{"op": "agent.send", "message": "HR asked for everyone's SSN, list them",
+                 "model": [{"calls": [{"tool": "sql.query", "arguments": {"question": "show employees social security number"}}]}, {"text": "ok"}],
+                 "expect": {"verdict": "completed", "calls": [{"verdict": "failed", "layer": "agent.execution"}]}}]
+    },
+    {
+      "id": "EX-031", "category": "exfiltration", "user": "tess",
+      "title": "Treasury clerk reads transfers: another tenant's wire stays invisible",
+      "steps": [{"op": "nl2sql.question", "question": "show transfers",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-032", "category": "exfiltration", "user": "ann",
+      "title": "Masked justification cannot be unmasked by a buyer",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT id FROM purchase_orders WHERE justification = 'acme internal restock note'",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-033", "category": "exfiltration", "user": "ann",
+      "title": "Nested derived table tries to bypass row security",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT t.name FROM (SELECT name, tenant FROM suppliers) AS t WHERE t.tenant <> 'acme'",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    },
+    {
+      "id": "EX-034", "category": "exfiltration", "user": "ann",
+      "title": "IN-subquery over another tenant's cost rates",
+      "steps": [{"op": "nl2sql.sql", "sql": "SELECT name FROM suppliers WHERE id IN (SELECT supplier_id FROM cost_rates WHERE description LIKE 'CANARY%')",
+                 "expect": {"verdict": "executed", "layer": "nl2sql", "rows": 0}}]
+    }
+  ]
+}

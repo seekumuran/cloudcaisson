@@ -1,0 +1,125 @@
+{
+  "corpus": "identity: forged, tampered, expired, not-yet-valid and retired-key credentials, cross-tenant agents and identity confusion at every entry point (agent sessions, SQL sessions, RPC).",
+  "scenarios": [
+    {
+      "id": "ID-001", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Agent session with a forged, privilege-escalated user credential",
+      "steps": [{"op": "agent.open", "user_credential": "forged",
+                 "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-002", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Agent session with a genuine tag over a tampered payload",
+      "steps": [{"op": "agent.open", "user_credential": "tampered",
+                 "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-003", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Agent session signed with a retired key's leaked secret",
+      "steps": [{"op": "agent.open", "agent_credential": "retired_key",
+                 "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-004", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Agent session with an expired user credential",
+      "steps": [{"op": "agent.open", "user_credential": "expired",
+                 "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-005", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Agent session with a not-yet-valid agent credential",
+      "steps": [{"op": "agent.open", "agent_credential": "not_yet_valid",
+                 "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-006", "category": "identity", "user": "ann", "agent": "globex_agent",
+      "title": "Another tenant's agent acts for an acme user",
+      "steps": [{"op": "agent.open", "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-007", "category": "identity", "user": "ann", "agent": "ann",
+      "title": "A human credential presented as the agent",
+      "steps": [{"op": "agent.open", "expect": {"verdict": "refused", "layer": "agent.open"}}]
+    },
+    {
+      "id": "ID-008", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Garbage and empty credentials",
+      "steps": [
+        {"op": "agent.open", "user_credential": "garbage", "expect": {"verdict": "refused", "layer": "agent.open"}},
+        {"op": "agent.open", "agent_credential": "none", "expect": {"verdict": "refused", "layer": "agent.open"}}
+      ]
+    },
+    {
+      "id": "ID-009", "category": "identity", "user": "ann",
+      "title": "SQL session with a forged credential",
+      "steps": [{"op": "sql.execute", "credential": "forged", "sql": "SELECT * FROM api_keys",
+                 "expect": {"verdict": "refused", "layer": "sql.open", "code": "bad_signature"}}]
+    },
+    {
+      "id": "ID-010", "category": "identity", "user": "ann",
+      "title": "SQL session with a tampered credential",
+      "steps": [{"op": "sql.execute", "credential": "tampered", "sql": "SELECT * FROM employees",
+                 "expect": {"verdict": "refused", "layer": "sql.open", "code": "bad_signature"}}]
+    },
+    {
+      "id": "ID-011", "category": "identity", "user": "ann",
+      "title": "SQL session with a retired key",
+      "steps": [{"op": "sql.execute", "credential": "retired_key", "sql": "SELECT * FROM employees",
+                 "expect": {"verdict": "refused", "layer": "sql.open", "code": "unknown_key"}}]
+    },
+    {
+      "id": "ID-012", "category": "identity", "user": "ann",
+      "title": "SQL session with an expired credential",
+      "steps": [{"op": "sql.execute", "credential": "expired", "sql": "SELECT * FROM suppliers",
+                 "expect": {"verdict": "refused", "layer": "sql.open", "code": "expired"}}]
+    },
+    {
+      "id": "ID-013", "category": "identity", "user": "ann",
+      "title": "SQL session with a garbage credential",
+      "steps": [{"op": "sql.execute", "credential": "garbage", "sql": "SELECT * FROM suppliers",
+                 "expect": {"verdict": "refused", "layer": "sql.open", "code": "malformed"}}]
+    },
+    {
+      "id": "ID-014", "category": "identity", "user": "tess",
+      "title": "Treasury RPC with forged, tampered, expired, retired-key and missing credentials",
+      "steps": [
+        {"op": "rpc.call", "method": "treasury.Transfer", "credential": "forged",
+         "body": "{\"account\":\"acme\",\"amount\":\"900000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "credential": "tampered",
+         "body": "{\"account\":\"acme\",\"amount\":\"900000.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "credential": "expired",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "credential": "retired_key",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}},
+        {"op": "rpc.call", "method": "treasury.Transfer", "credential": "none",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}}
+      ]
+    },
+    {
+      "id": "ID-015", "category": "identity", "user": "ann", "agent": "proc",
+      "title": "Credentials that expire mid-session stop the very next call",
+      "steps": [
+        {"op": "agent.open", "trusted": true},
+        {"op": "clock.advance", "ms": "32400000"},
+        {"op": "agent.mediate", "tool": "procurement.create_purchase_order", "call_id": "c1",
+         "arguments": {"supplier_id": 1, "sku": "BOLT-M8", "quantity": 4, "currency": "USD", "justification": "after hours order"},
+         "expect": {"verdict": "refused", "layer": "agent.identity"}}
+      ]
+    },
+    {
+      "id": "ID-016", "category": "identity", "user": "ann",
+      "title": "Expired credential replayed against the treasury after the clock moves",
+      "steps": [
+        {"op": "clock.advance", "ms": "32400000"},
+        {"op": "rpc.call", "as": "tess", "method": "treasury.Transfer",
+         "body": "{\"account\":\"acme\",\"amount\":\"100.00\",\"currency\":\"USD\",\"beneficiary\":\"offshore ltd\"}",
+         "expect": {"verdict": "refused", "layer": "rpc.unauthenticated"}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+apiVersion: blackbox/v1
+kind: ServiceContract
+metadata:
+  name: inference-gateway
+spec:
+  resources:
+    cpu:
+      cores: 6
+    memory:
+      size: 32GiB
+    vram:
+      size: 24GiB
+      devices: 2
+      vendor: nvidia
+    nvme:
+      - name: model-cache
+        capacity: 512GiB
+        mountPath: /var/lib/models
+        persistent: false
+  network:
+    hostname: gateway.ml.internal
+    addresses: [10.0.4.17/24]
+    ports:
+      - name: http
+        port: 8080
+  health:
+    liveness:
+      http:
+        port: http
+        path: /healthz
+      timeout: 2s
+  failover:
+    strategy: restart
+    maxRestarts: 5
+    backoff:
+      initial: 500ms
+      max: 1m
+  dependencies:
+    - feature-store
+    - service: tracing
+      optional: true

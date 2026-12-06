@@ -1,0 +1,19 @@
+apiVersion: blackbox/v1
+kind: ServiceContract
+metadata:
+  name: cache
+spec:
+  resources:
+    cpu:
+      cores: 2
+    memory:
+      size: 8GiB
+  network:
+    hostname: cache.ml.internal
+    ports:
+      - name: redis
+        port: 6379
+  health:
+    liveness:
+      tcp:
+        port: redis

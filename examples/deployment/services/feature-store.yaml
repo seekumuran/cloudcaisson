@@ -1,0 +1,23 @@
+apiVersion: blackbox/v1
+kind: ServiceContract
+metadata:
+  name: feature-store
+spec:
+  resources:
+    cpu:
+      cores: 3.5
+    memory:
+      size: 12GiB
+  network:
+    hostname: features.ml.internal
+    ports:
+      - name: grpc
+        port: 9000
+  health:
+    readiness:
+      http:
+        port: grpc
+        path: /ready
+  dependencies:
+    - postgres
+    - cache

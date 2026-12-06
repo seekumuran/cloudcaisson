@@ -1,0 +1,7 @@
+# Keep sources byte-identical on every platform (fixtures, golden digests and the benchmark
+# source fingerprint depend on exact bytes).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.parquet binary
+*.bin binary
