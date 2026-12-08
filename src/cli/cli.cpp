@@ -93,7 +93,8 @@ void print_overview(std::ostream& out) {
         line += command.summary;
         out << line << '\n';
     }
-    out << "  help      Show help for a command\n"
+    out << "  nse       NSE end-of-day demo: reset, load, ask, approve, audit\n"
+           "  help      Show help for a command\n"
            "  version   Print the version\n"
            "\n"
            "Run 'blackbox help <command>' for details on a command.\n";
@@ -113,12 +114,13 @@ const CommandSpec* find_command(std::string_view name) {
 }
 
 int unknown_command(std::string_view name, std::ostream& err) {
-    std::array<std::string_view, kCommands.size() + 2> names{};
+    std::array<std::string_view, kCommands.size() + 3> names{};
     for (std::size_t i = 0; i < kCommands.size(); ++i) {
         names[i] = kCommands[i].name;
     }
     names[kCommands.size()] = "help";
     names[kCommands.size() + 1] = "version";
+    names[kCommands.size() + 2] = "nse";
     err << "blackbox: unknown command '" << name << "'";
     if (const auto suggestion = contracts::closest_match(name, names)) {
         err << " (did you mean '" << *suggestion << "'?)";
@@ -245,11 +247,18 @@ int run(std::span<const std::string> args, const Streams& streams) {
             streams.out << command->help;
             return kExitSuccess;
         }
+        if (args[1] == "nse") {
+            streams.out << kNseHelp;
+            return kExitSuccess;
+        }
         return unknown_command(args[1], streams.err);
     }
     if (!first.empty() && first.front() == '-') {
         streams.err << "blackbox: unknown option '" << first << "'\nRun 'blackbox --help' for usage.\n";
         return kExitUsage;
+    }
+    if (first == "nse") {
+        return run_nse(args.subspan(1), streams);
     }
     const CommandSpec* command = find_command(first);
     if (command == nullptr) {

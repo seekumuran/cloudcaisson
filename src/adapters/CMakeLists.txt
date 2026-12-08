@@ -8,6 +8,7 @@ add_library(blackbox_adapters STATIC
   formats.cpp
   gateway.cpp
   identity.cpp
+  nse/bhavcopy.cpp
   oracle.cpp
   read.cpp
   salesforce.cpp
@@ -28,3 +29,6 @@ target_compile_features(blackbox_adapters PUBLIC cxx_std_20)
 target_link_libraries(blackbox_adapters
   PUBLIC  blackbox::contracts
   PRIVATE blackbox::saga blackbox::wire blackbox::warnings)
+
+# NSE end-of-day data on the full stack (SQL storage, CDC, audit ledger, nl2sql policy, HITL).
+add_subdirectory(nse)

@@ -198,11 +198,21 @@ TEST_F(Nl2SqlFixture, PoliciesAreValidatedAgainstTheLiveCatalog) {
     bad.masks.push_back({"payments", "amount", MaskMethod::keep_last, 4, {}});
     EXPECT_EQ(validate(bad, db->catalog())->code, Errc::invalid_policy);
     bad = policy;
-    bad.row_filters.push_back({"payments", "nope", RowFilterSource::tenant, {}});
+    bad.row_filters.push_back({"payments", "nope", RowFilterSource::tenant, {}, {}});
     EXPECT_EQ(validate(bad, db->catalog())->code, Errc::invalid_policy);
     bad = policy;
     bad.masks.push_back({"payments", "tenant", MaskMethod::redact, 4, {}});
     EXPECT_EQ(validate(bad, db->catalog())->code, Errc::invalid_policy);
+    // A constant filter needs its value, and only a constant filter may carry one.
+    bad = policy;
+    bad.row_filters.push_back({"payments", "status", RowFilterSource::constant, {}, {}});
+    EXPECT_EQ(validate(bad, db->catalog())->code, Errc::invalid_policy);
+    bad = policy;
+    bad.row_filters.push_back({"payments", "status", RowFilterSource::tenant, {}, "approved"});
+    EXPECT_EQ(validate(bad, db->catalog())->code, Errc::invalid_policy);
+    bad = policy;
+    bad.row_filters.push_back({"payments", "status", RowFilterSource::constant, {}, "approved"});
+    EXPECT_FALSE(validate(bad, db->catalog()));
     EXPECT_FALSE(validate(policy, db->catalog()));
 
     policy.masks.push_back({"payments", "status", MaskMethod::keep_last, 0, {}});

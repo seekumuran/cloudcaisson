@@ -119,8 +119,12 @@ blackbox_add_test(blackbox_adapters_test
     adapters/adapters_roundtrip_test.cpp
     adapters/adapters_types_test.cpp
     adapters/adapters_vendor_test.cpp
+    adapters/nse_test.cpp
   LIBS
-    blackbox::adapters)
+    blackbox::adapters
+    blackbox::nse)
+target_compile_definitions(blackbox_adapters_test PRIVATE
+  BLACKBOX_NSE_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/adapters/fixtures/nse")
 
 blackbox_add_test(blackbox_policy_test
   SOURCES

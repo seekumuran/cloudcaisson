@@ -73,8 +73,8 @@ protected:
                            "(6, 'globex', 3, 5.00, 'GBP', 'approved', '2026-12-03')");
         must_run(*session, "INSERT INTO audit_log VALUES (1, 'secret')");
 
-        policy.row_filters = {{"customers", "tenant", RowFilterSource::tenant, {"auditor"}},
-                              {"payments", "tenant", RowFilterSource::tenant, {"auditor"}}};
+        policy.row_filters = {{"customers", "tenant", RowFilterSource::tenant, {"auditor"}, {}},
+                              {"payments", "tenant", RowFilterSource::tenant, {"auditor"}, {}}};
         policy.masks = {{"customers", "iban", MaskMethod::keep_last, 4, {"finance"}},
                         {"customers", "email", MaskMethod::email, 4, {"finance"}},
                         {"customers", "password_hash", MaskMethod::deny, 4, {}}};

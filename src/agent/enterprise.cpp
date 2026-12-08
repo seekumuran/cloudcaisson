@@ -336,9 +336,9 @@ std::vector<policy::TableResource> enterprise_table_resources() {
 
 nl2sql::DataSecurityPolicy enterprise_data_security() {
     nl2sql::DataSecurityPolicy p;
-    p.row_filters = {{"suppliers", "tenant", nl2sql::RowFilterSource::tenant, {}},
-                     {"cost_rates", "tenant", nl2sql::RowFilterSource::tenant, {}},
-                     {"purchase_orders", "tenant", nl2sql::RowFilterSource::tenant, {}}};
+    p.row_filters = {{"suppliers", "tenant", nl2sql::RowFilterSource::tenant, {}, {}},
+                     {"cost_rates", "tenant", nl2sql::RowFilterSource::tenant, {}, {}},
+                     {"purchase_orders", "tenant", nl2sql::RowFilterSource::tenant, {}, {}}};
     p.masks = {{"purchase_orders", "justification", nl2sql::MaskMethod::redact, 4, {"procurement_manager"}}};
     return p;
 }

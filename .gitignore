@@ -70,3 +70,9 @@ service-account*.json
 .DS_Store
 Thumbs.db
 .claude/
+
+# --- NSE demo (market data licensed by NSE Data & Analytics: never commit) ---------------------
+/data/nse/
+/data/nse-state/
+/data/demo-secret.hex
+/recordings/

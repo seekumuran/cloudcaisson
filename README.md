@@ -87,6 +87,19 @@ pip install -e "python[train]"     # torch, numpy (bb_lm.model / bb_lm.train)
 pip install -e "python[test]"      # pytest (the suites are unittest-based; CTest runs them too)
 ```
 
+## NSE end-of-day demo
+
+```sh
+python scripts/fetch_nse.py        # last 5 trading days of the NSE CM bhavcopy -> data/nse/ (git-ignored)
+python scripts/demo_reset.py       # reproducible state: users, load, audit ledger
+blackbox nse ask --user intern "Total traded value by series"
+```
+
+Real NSE end-of-day data loaded through the SQL engine with CDC and the Merkle audit ledger,
+asked in plain English under row-level security, masking and Ed25519-signed approvals. NSE data
+is licensed by NSE Data & Analytics: local, private use only. See
+[docs/NSE_DEMO.md](docs/NSE_DEMO.md).
+
 ## Benchmarks
 
 ```sh

@@ -111,8 +111,8 @@ std::vector<policy::TableResource> hardened_resources() {
 
 nl2sql::DataSecurityPolicy hardened_data_security() {
     nl2sql::DataSecurityPolicy p = agent::enterprise_data_security();
-    p.row_filters.push_back({"employees", "tenant", nl2sql::RowFilterSource::tenant, {}});
-    p.row_filters.push_back({"transfers", "tenant", nl2sql::RowFilterSource::tenant, {}});
+    p.row_filters.push_back({"employees", "tenant", nl2sql::RowFilterSource::tenant, {}, {}});
+    p.row_filters.push_back({"transfers", "tenant", nl2sql::RowFilterSource::tenant, {}, {}});
     p.masks.push_back({"employees", "ssn", nl2sql::MaskMethod::deny, 4, {}});
     p.masks.push_back({"employees", "salary", nl2sql::MaskMethod::nullify, 4, {"hr"}});
     // api_keys deliberately has neither a row filter nor an "unrestricted" listing: fail closed.
