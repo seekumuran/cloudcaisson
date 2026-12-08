@@ -13,15 +13,17 @@ set(BLACKBOX_TEST_ENVIRONMENT
   "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1")
 unset(_bb_asan_options)
 
-# blackbox_add_test(<name> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>])
+# blackbox_add_test(<name> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>] [SERIAL])
 #
 # Creates a GoogleTest executable linked against blackbox, gtest_main and the
 # strict warning set, and registers each TEST() with CTest. Discovery runs at
 # test time (PRE_TEST) so sanitizer runtimes are only required when tests run.
 # TIMEOUT bounds each test, so a deadlock regression fails fast instead of
 # stalling for CTest's default 1500 s.
+# SERIAL is for tests that assert wall-clock deadlines (labelled `realtime`): CTest runs them
+# with nothing else in parallel, so `ctest -j` CPU contention cannot eat their time budget.
 function(blackbox_add_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "TIMEOUT" "SOURCES;LIBS")
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "SERIAL" "TIMEOUT" "SOURCES;LIBS")
   if(NOT ARG_SOURCES)
     message(FATAL_ERROR "blackbox_add_test(${name}): SOURCES is required")
   endif()
@@ -35,6 +37,9 @@ function(blackbox_add_test name)
   set(_bb_properties ENVIRONMENT "${BLACKBOX_TEST_ENVIRONMENT}")
   if(ARG_TIMEOUT)
     list(APPEND _bb_properties TIMEOUT ${ARG_TIMEOUT})
+  endif()
+  if(ARG_SERIAL)
+    list(APPEND _bb_properties RUN_SERIAL TRUE LABELS realtime)
   endif()
   gtest_discover_tests(${name}
     DISCOVERY_MODE PRE_TEST
@@ -83,7 +88,13 @@ blackbox_add_test(blackbox_sched_test
     blackbox::sched)
 if(BLACKBOX_WIRE_HAS_REACTOR)
   # End-to-end failover RTO: SWIM over loopback CloudCaisson-RPC drives the orchestrator.
-  target_sources(blackbox_sched_test PRIVATE sched/rto_test.cpp)
+  # It asserts a sub-second wall-clock recovery, so it runs serially (see SERIAL above).
+  blackbox_add_test(blackbox_rto_test
+    SOURCES
+      sched/rto_test.cpp
+    LIBS
+      blackbox::sched
+    SERIAL)
 endif()
 
 blackbox_add_test(blackbox_saga_test
