@@ -7,6 +7,7 @@
 #include "blackbox/contracts/resolution.hpp"
 #include "blackbox/contracts/topology.hpp"
 
+#include <functional>
 #include <map>
 #include <ostream>
 

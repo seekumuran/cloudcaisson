@@ -3,6 +3,7 @@
 #include "blackbox/wire/crc32c.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace blackbox::ledger {
 

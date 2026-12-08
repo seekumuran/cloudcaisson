@@ -4,6 +4,7 @@
 
 #include "blackbox/runtime/thread_pool.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>

@@ -1,5 +1,7 @@
 #include "text.hpp"
 
+#include <cstddef>
+
 namespace blackbox::nl2sql::detail {
 
 std::string lower(std::string_view text) {

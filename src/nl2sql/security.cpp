@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <set>
+#include <type_traits>
 
 namespace blackbox::nl2sql {
 

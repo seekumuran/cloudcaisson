@@ -1,6 +1,7 @@
 #include "blackbox/runtime/dtype.hpp"
 
 #include <array>
+#include <cstddef>
 
 namespace blackbox::runtime {
 

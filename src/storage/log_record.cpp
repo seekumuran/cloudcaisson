@@ -4,6 +4,8 @@
 
 #include "checksum.hpp"
 
+#include <utility>
+
 namespace blackbox::storage {
 
 namespace {

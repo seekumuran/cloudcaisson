@@ -3,6 +3,7 @@
 
 #include "agent_test_support.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace {

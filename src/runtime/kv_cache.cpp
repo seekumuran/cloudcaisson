@@ -3,6 +3,7 @@
 #include "blackbox/runtime/kernels.hpp"
 #include "blackbox/runtime/thread_pool.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>

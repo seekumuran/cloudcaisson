@@ -63,5 +63,5 @@ are part of every signature and hash already issued.
 
 ## Engineering rules
 
-See [CLAUDE.md.txt](CLAUDE.md.txt): no stubs, strict warnings as errors, sanitizers on every test,
+See [CLAUDE.md](CLAUDE.md): no stubs, strict warnings as errors, sanitizers on every test,
 verify (build + full test suite) before done, and no wrappers around third-party engines.

@@ -2,6 +2,7 @@
 
 #include "blackbox/runtime/dtype.hpp"
 
+#include <cstddef>
 #include <gtest/gtest.h>
 
 namespace {

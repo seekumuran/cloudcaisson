@@ -5,6 +5,7 @@
 #include "checksum.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace blackbox::storage::lsm {
 

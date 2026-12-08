@@ -22,6 +22,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <ratio>
 #include <thread>
 #include <vector>
 

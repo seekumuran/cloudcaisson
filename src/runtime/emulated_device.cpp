@@ -1,6 +1,8 @@
 #include "blackbox/runtime/device.hpp"
 
 #include <cstring>
+#include <exception>
+#include <string>
 
 namespace blackbox::runtime {
 

@@ -3,6 +3,7 @@
 #include "blackbox/chaos/rng.hpp"
 
 #include <string>
+#include <utility>
 
 namespace blackbox::chaos {
 namespace {

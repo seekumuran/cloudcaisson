@@ -3,10 +3,12 @@
 #include "raft_log.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 
 namespace blackbox::control {
 

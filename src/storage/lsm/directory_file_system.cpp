@@ -3,6 +3,8 @@
 #include "blackbox/storage/file_log_storage.hpp"
 #include "blackbox/storage/lsm/file_system.hpp"
 
+#include <utility>
+
 namespace blackbox::storage::lsm {
 
 DirectoryFileSystem::DirectoryFileSystem(std::filesystem::path directory) : directory_(std::move(directory)) {

@@ -2,6 +2,8 @@
 
 #include "codec.hpp"
 
+#include <utility>
+
 namespace blackbox::control {
 
 std::vector<std::byte> encode_message(const Message& m) {

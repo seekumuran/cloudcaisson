@@ -7,9 +7,11 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <random>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace blackbox::storage {
