@@ -27,19 +27,65 @@ Details of every module are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Build and test
 
-Requirements: CMake 3.25+, Ninja, a C++20 compiler (Clang or GCC; the project is developed with
-LLVM-MinGW on Windows), Python 3.10+ (PyTorch only for the `bb_lm` model/training tests).
+Requirements: CMake 3.25+, Ninja, a C++20 compiler and Python 3.10+ (PyTorch only for the
+`bb_lm` model/training tests). Supported and tested in CI on every push:
+
+| Platform | Compiler | Presets run in CI |
+| :--- | :--- | :--- |
+| Windows | LLVM-MinGW (Clang, UCRT) | `dev` (ASan + UBSan) |
+| Linux | Clang 21, GCC 14 | `dev` (ASan + UBSan); `tsan` (ThreadSanitizer, Clang) |
+| macOS | Apple Clang | `dev` (ASan + UBSan) |
+
+The presets are the same everywhere:
 
 ```sh
 cmake --preset dev                 # Debug + AddressSanitizer + UndefinedBehaviorSanitizer -> ./build
 cmake --build build -j
 ctest --test-dir build -j 4 --output-on-failure
 
+cmake --preset tsan                # Debug + ThreadSanitizer -> ./build-tsan (Linux / macOS only)
+cmake --build build-tsan -j
+ctest --test-dir build-tsan -j 4 --output-on-failure
+
 cmake --preset release             # Release, no sanitizers -> ./build-release (benchmarks)
 cmake --build build-release -j
 ```
 
-GoogleTest and Google Benchmark are fetched at configure time (build-time only).
+**Linux** (Ubuntu 24.04 shown; any distribution with GCC 13+ or Clang 17+ works):
+
+```sh
+sudo apt-get install -y cmake ninja-build g++-14 python3
+CXX=g++-14 cmake --preset dev      # or CXX=clang++ for Clang
+cmake --build build -j && ctest --test-dir build -j "$(nproc)" --output-on-failure
+```
+
+On kernels with high mmap entropy (Ubuntu 24.04's 6.x kernels), sanitizer runtimes can fail at
+start-up with "unexpected memory mapping"; `sudo sysctl vm.mmap_rnd_bits=28` fixes it.
+On Linux, `SystemTelemetrySampler` reports NVIDIA VRAM when the driver's `libnvidia-ml.so.1`
+is present (loaded at run time; nothing extra is needed to build).
+
+**macOS** (Xcode command-line tools provide Apple Clang):
+
+```sh
+brew install cmake ninja python
+cmake --preset dev
+cmake --build build -j && ctest --test-dir build -j "$(sysctl -n hw.ncpu)" --output-on-failure
+```
+
+**Windows**: install LLVM-MinGW (UCRT), CMake and Ninja (e.g. with `winget`), then run the same
+preset commands from any shell with LLVM-MinGW's `bin` on `PATH`. ThreadSanitizer is not
+available on Windows targets.
+
+GoogleTest and Google Benchmark are fetched at configure time (build-time only). Set
+`BLACKBOX_DEPS_CACHE=<dir>` to keep their SHA-256-verified archives across clean builds.
+
+**Python tooling** (`python/`): the tokenizer, chaos harness and PoV orchestrator need only the
+standard library. Install the pinned extras for model training or a pytest runner:
+
+```sh
+pip install -e "python[train]"     # torch, numpy (bb_lm.model / bb_lm.train)
+pip install -e "python[test]"      # pytest (the suites are unittest-based; CTest runs them too)
+```
 
 ## Benchmarks
 
@@ -65,3 +111,7 @@ are part of every signature and hash already issued.
 
 See [CLAUDE.md](CLAUDE.md): no stubs, strict warnings as errors, sanitizers on every test,
 verify (build + full test suite) before done, and no wrappers around third-party engines.
+
+## License
+
+CloudCaisson is licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE).

@@ -32,6 +32,8 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+/python/build/
+dist/
 
 # --- Generated models, tokenizers, checkpoints and run output ---------------------------------
 *.safetensors
