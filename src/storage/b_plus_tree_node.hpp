@@ -156,7 +156,9 @@ public:
     {
         const std::size_t old_size = size();
         const std::size_t count = raw.size() / entry_size();
-        std::memmove(data_ + offset(i), raw.data(), raw.size());
+        if (!raw.empty()) {  // an empty span may have a null data(): memmove would be UB
+            std::memmove(data_ + offset(i), raw.data(), raw.size());
+        }
         const std::size_t new_size = i + count;
         if (old_size > new_size) {
             std::memset(data_ + offset(new_size), 0, (old_size - new_size) * entry_size());

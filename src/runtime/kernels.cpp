@@ -38,7 +38,7 @@ std::uint16_t f32_to_bf16(float value) noexcept {
 }
 
 float f16_to_f32(std::uint16_t bits) noexcept {
-    const std::uint32_t sign = static_cast<std::uint32_t>(bits & 0x8000u) << 16;
+    const std::uint32_t sign = (bits & 0x8000u) << 16;
     std::uint32_t exponent = (bits >> 10) & 0x1Fu;
     std::uint32_t mantissa = bits & 0x3FFu;
     std::uint32_t out = 0;

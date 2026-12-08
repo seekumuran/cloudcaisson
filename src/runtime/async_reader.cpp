@@ -21,6 +21,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #endif
 
 namespace blackbox::runtime {
@@ -93,13 +97,17 @@ AsyncFileReader::AsyncFileReader(AsyncFileReader&& other) noexcept
       slots_(std::move(other.slots_)),
       bytes_read_(other.bytes_read_),
       chunks_(other.chunks_),
-      peak_in_flight_(other.peak_in_flight_) {}
+      peak_in_flight_(other.peak_in_flight_),
+      workers_(std::move(other.workers_)) {}
 
 AsyncFileReader::~AsyncFileReader() { close(); }
 
 #if defined(_WIN32)
 
 // --------------------------------------------------------------------------------- Windows
+
+/// Unused on Windows (overlapped I/O needs no threads); defined so the member can be destroyed.
+struct AsyncFileReader::PosixWorkers {};
 
 static_assert(sizeof(OVERLAPPED) <= 64 && alignof(OVERLAPPED) <= 8, "OVERLAPPED storage too small");
 
@@ -244,6 +252,95 @@ std::error_code AsyncFileReader::read(std::span<const ReadRequest> requests) noe
 
 // ----------------------------------------------------------------------------------- POSIX
 
+/// queue_depth threads, each taking one queued chunk at a time and pread()ing it. The task
+/// table has one entry per queue slot and is allocated once, at open(); read() only moves
+/// entries between states under the mutex, so it allocates nothing.
+struct AsyncFileReader::PosixWorkers {
+    enum class State : std::uint8_t { free, queued, running, done };
+    struct Task {
+        State state{State::free};
+        std::byte* destination{nullptr};
+        std::uint64_t offset{0};
+        std::uint64_t length{0};
+        std::uint64_t got{0};
+        int error{0};
+    };
+
+    int fd{-1};
+    std::mutex mutex;
+    std::condition_variable work;  ///< A task was queued, or stop was set.
+    std::condition_variable done;  ///< A task finished.
+    std::vector<Task> tasks;
+    bool stop{false};
+    std::vector<std::thread> threads;
+
+    PosixWorkers(int descriptor, std::uint32_t depth) : fd(descriptor), tasks(depth) {
+        threads.reserve(depth);
+        for (std::uint32_t i = 0; i < depth; ++i) {
+            threads.emplace_back([this] { run(); });
+        }
+    }
+    PosixWorkers(const PosixWorkers&) = delete;
+    PosixWorkers& operator=(const PosixWorkers&) = delete;
+    ~PosixWorkers() {
+        {
+            const std::lock_guard lock(mutex);
+            stop = true;
+        }
+        work.notify_all();
+        for (std::thread& t : threads) {
+            t.join();
+        }
+    }
+
+    void run() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            Task* task = nullptr;
+            work.wait(lock, [&] {
+                for (Task& t : tasks) {
+                    if (t.state == State::queued) {
+                        task = &t;
+                        return true;
+                    }
+                }
+                return stop;
+            });
+            if (task == nullptr) {
+                return;  // stop, with nothing left queued
+            }
+            task->state = State::running;
+            std::byte* const destination = task->destination;
+            const std::uint64_t offset = task->offset;
+            const std::uint64_t length = task->length;
+            lock.unlock();
+
+            std::uint64_t got = 0;
+            int error = 0;
+            while (got < length) {
+                const ssize_t n = ::pread(fd, destination + got, length - got, static_cast<off_t>(offset + got));
+                if (n < 0) {
+                    if (errno == EINTR) {
+                        continue;
+                    }
+                    error = errno;
+                    break;
+                }
+                if (n == 0) {
+                    break;  // End of file.
+                }
+                got += static_cast<std::uint64_t>(n);
+            }
+
+            lock.lock();
+            task->got = got;
+            task->error = error;
+            task->state = State::done;
+            done.notify_one();
+        }
+    }
+};
+
 AsyncFileReader AsyncFileReader::open(const std::filesystem::path& path, const Options& options) {
     validate_options(options);
     AsyncFileReader reader;
@@ -270,10 +367,12 @@ AsyncFileReader AsyncFileReader::open(const std::filesystem::path& path, const O
     }
     reader.file_size_ = static_cast<std::uint64_t>(st.st_size);
     reader.slots_.resize(options.queue_depth);
+    reader.workers_ = std::make_unique<PosixWorkers>(fd, options.queue_depth);
     return reader;
 }
 
 void AsyncFileReader::close() noexcept {
+    workers_.reset();  // joins the threads before their descriptor goes away
     if (fd_ >= 0) {
         ::close(fd_);
         fd_ = -1;
@@ -284,35 +383,78 @@ std::error_code AsyncFileReader::read(std::span<const ReadRequest> requests) noe
     if (std::error_code ec = validate(requests, alignment())) {
         return ec;
     }
+    PosixWorkers& w = *workers_;
+    using State = PosixWorkers::State;
+    std::error_code first_error;
+    std::uint32_t in_flight = 0;
+    // Bytes of each slot's chunk that must arrive (the slot's `required`).
+    std::unique_lock lock(w.mutex);
+
+    // Accounts for one finished chunk and frees its slot. Called with the mutex held.
+    const auto harvest = [&](std::size_t slot) {
+        PosixWorkers::Task& task = w.tasks[slot];
+        bytes_read_ += task.got;
+        if (!first_error) {
+            if (task.error != 0) {
+                first_error = {task.error, std::generic_category()};
+            } else if (task.got < slots_[slot].required) {
+                first_error = StreamErrc::short_read;
+            }
+        }
+        task.state = State::free;
+        --in_flight;
+    };
+    // Waits until a slot is free (harvesting finished chunks) and returns it.
+    const auto acquire = [&]() -> std::size_t {
+        for (;;) {
+            for (std::size_t i = 0; i < w.tasks.size(); ++i) {
+                if (w.tasks[i].state == State::done) {
+                    harvest(i);
+                }
+                if (w.tasks[i].state == State::free) {
+                    return i;
+                }
+            }
+            w.done.wait(lock);
+        }
+    };
+
     for (const ReadRequest& request : requests) {
-        for (std::uint64_t done = 0; done < request.length;) {
+        for (std::uint64_t done = 0; done < request.length && !first_error;) {
             const std::uint64_t length = std::min(options_.max_chunk_bytes, request.length - done);
-            const std::uint64_t required = request.required > done ? std::min(length, request.required - done) : 0;
-            std::uint64_t got = 0;
-            while (got < length) {
-                const ssize_t n = ::pread(fd_, request.destination + done + got, static_cast<std::size_t>(length - got),
-                                          static_cast<off_t>(request.file_offset + done + got));
-                if (n < 0) {
-                    if (errno == EINTR) {
-                        continue;
-                    }
-                    return {errno, std::generic_category()};
-                }
-                if (n == 0) {
-                    break;  // End of file.
-                }
-                got += static_cast<std::uint64_t>(n);
+            const std::size_t slot = acquire();
+            if (first_error) {
+                break;  // a harvested chunk failed: submit nothing more
             }
+            PosixWorkers::Task& task = w.tasks[slot];
+            task.destination = request.destination + done;
+            task.offset = request.file_offset + done;
+            task.length = length;
+            task.got = 0;
+            task.error = 0;
+            task.state = State::queued;
+            slots_[slot].required = request.required > done ? std::min(length, request.required - done) : 0;
             ++chunks_;
-            peak_in_flight_ = 1;
-            bytes_read_ += got;
-            if (got < required) {
-                return StreamErrc::short_read;
-            }
+            ++in_flight;
+            peak_in_flight_ = std::max(peak_in_flight_, in_flight);
+            w.work.notify_one();
             done += length;
         }
     }
-    return {};
+    // Drain: workers write into the caller's buffers, so nothing may still run on return.
+    while (in_flight > 0) {
+        bool harvested = false;
+        for (std::size_t i = 0; i < w.tasks.size(); ++i) {
+            if (w.tasks[i].state == State::done) {
+                harvest(i);
+                harvested = true;
+            }
+        }
+        if (!harvested) {
+            w.done.wait(lock);
+        }
+    }
+    return first_error;
 }
 
 #endif

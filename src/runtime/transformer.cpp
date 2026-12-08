@@ -167,10 +167,14 @@ LayerWeights build_layer(const ModelConfig& c, Get&& get) {
     return w;
 }
 
-const TensorDescriptor& require(const SafetensorsFile& file, const std::string& name) {
+// The result refers into `file`'s tensor table, never into `name`, which is only the lookup key.
+// Taking a string_view (not const std::string&) also means callers passing a temporary name
+// (layer_tensor(...), a string literal) bind no temporary to a reference parameter, which is
+// what GCC's -Wdangling-reference heuristic keys on.
+const TensorDescriptor& require(const SafetensorsFile& file, std::string_view name) {
     const TensorDescriptor* d = file->find(name);
     if (d == nullptr) {
-        throw std::invalid_argument("checkpoint lacks tensor '" + name + "'");
+        throw std::invalid_argument("checkpoint lacks tensor '" + std::string(name) + "'");
     }
     return *d;
 }

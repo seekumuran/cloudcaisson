@@ -9,6 +9,8 @@
 #include <chrono>
 #include <map>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace blackbox::policy {
@@ -89,9 +91,12 @@ void only_keys(const Node& mapping, const std::string& path, std::initializer_li
     }
 }
 
-const Node& expect(const Node& node, NodeKind kind, const std::string& path) {
+// Returns `node` itself (it outlives the call); `path` only labels the error. A string_view
+// label means a temporary label (path + ".x") binds to no reference parameter, so GCC's
+// -Wdangling-reference heuristic has nothing to flag at the call sites.
+const Node& expect(const Node& node, NodeKind kind, std::string_view path) {
     if (!node.is(kind)) {
-        fail(node, path, "expected " + std::string(contracts::to_string(kind)) + ", got " +
+        fail(node, std::string(path), "expected " + std::string(contracts::to_string(kind)) + ", got " +
                              std::string(contracts::to_string(node.kind())));
     }
     return node;

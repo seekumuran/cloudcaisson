@@ -640,7 +640,9 @@ bool MemoryManager::check_invariants() const noexcept {
             continue;
         }
         for (std::size_t t = 0; t < 2; ++t) {
-            resident[t] += e.copies[t].resident ? 1 : 0;
+            if (e.copies[t].resident) {
+                ++resident[t];
+            }
         }
         if (!e.weight && !e.copies[0].resident && !e.copies[1].resident) {
             return false;  // A scratch tensor lost its last copy.

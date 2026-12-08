@@ -16,6 +16,7 @@ env:
   # Verified dependency tarballs (see cmake/BlackboxDependencies.cmake); cached across runs.
   BLACKBOX_DEPS_CACHE: ${{ github.workspace }}/.deps-cache
   CTEST_OUTPUT_ON_FAILURE: "1"
+  PYTHONIOENCODING: "utf-8"
   LLVM_MINGW_VERSION: "20261117"
   LLVM_VERSION: "21"
   GCC_VERSION: "14"

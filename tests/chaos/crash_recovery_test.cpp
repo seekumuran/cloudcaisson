@@ -121,8 +121,8 @@ INSTANTIATE_TEST_SUITE_P(Points, RaftWalCrash,
                                            WalCase{"raft.wal.after_sync", FailAction::crash},
                                            WalCase{"raft.wal.before_sync", FailAction::error},
                                            WalCase{"raft.wal.rewrite.before_rename", FailAction::crash}),
-                         [](const ::testing::TestParamInfo<WalCase>& info) {
-                             std::string name = std::string(info.param.point) + "_" + to_string(info.param.action);
+                         [](const ::testing::TestParamInfo<WalCase>& param_info) {
+                             std::string name = std::string(param_info.param.point) + "_" + to_string(param_info.param.action);
                              for (char& c : name) {
                                  c = (c == '.') ? '_' : c;
                              }
@@ -246,8 +246,8 @@ INSTANTIATE_TEST_SUITE_P(Points, SagaCrash,
                          ::testing::Values("saga.action.before", "saga.action.after", "saga.log.before_write",
                                            "saga.log.before_sync", "saga.log.after_sync",
                                            "saga.log.checkpoint.before_rename", "disk.write", "disk.sync"),
-                         [](const ::testing::TestParamInfo<const char*>& info) {
-                             std::string name = info.param;
+                         [](const ::testing::TestParamInfo<const char*>& param_info) {
+                             std::string name = param_info.param;
                              for (char& c : name) {
                                  c = (c == '.') ? '_' : c;
                              }

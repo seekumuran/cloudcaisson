@@ -18,7 +18,7 @@ void BM_ParseContractYaml(benchmark::State& state) {
         ContractResult result = parse_contract(fixtures::kFullYaml, Format::yaml);
         benchmark::DoNotOptimize(result);
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) *
+    state.SetBytesProcessed(state.iterations() *
                             static_cast<std::int64_t>(fixtures::kFullYaml.size()));
 }
 BENCHMARK(BM_ParseContractYaml);
@@ -28,7 +28,7 @@ void BM_ParseContractJson(benchmark::State& state) {
         ContractResult result = parse_contract(fixtures::kFullJson, Format::json);
         benchmark::DoNotOptimize(result);
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) *
+    state.SetBytesProcessed(state.iterations() *
                             static_cast<std::int64_t>(fixtures::kFullJson.size()));
 }
 BENCHMARK(BM_ParseContractJson);

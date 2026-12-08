@@ -586,7 +586,7 @@ struct ApprovalGate::Impl {
             if (all.size() - pos < 8) {
                 break;  // torn header: the crash happened mid-append
             }
-            detail::ByteReader header(std::span(all).subspan(pos, 8));
+            detail::ByteReader header{std::span(all).subspan(pos, 8)};
             const std::uint32_t length = header.u32();
             const std::uint32_t check = header.u32();
             if (check != ~length || length > kMaxRecord) {

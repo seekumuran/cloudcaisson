@@ -89,7 +89,7 @@ std::error_code SimDisk::write(File& file, std::uint64_t offset, std::span<const
         ++stats_.write_errors;
         landed = 0;
         if (!data.empty() && rng_.chance(faults_.torn_write_ppm)) {
-            landed = static_cast<std::size_t>(rng_.below(data.size()));
+            landed = rng_.below(data.size());
             ++stats_.short_writes;
         }
     }
@@ -191,7 +191,7 @@ void SimDisk::power_loss(PowerLoss mode) {
         std::vector<std::byte> next = dur;
         if (mode == PowerLoss::torn && appended) {
             const std::size_t tail = cur.size() - dur.size();
-            const std::size_t keep = static_cast<std::size_t>(rng_.below(tail + 1));
+            const std::size_t keep = rng_.below(tail + 1);
             next.insert(next.end(), cur.begin() + static_cast<std::ptrdiff_t>(dur.size()),
                         cur.begin() + static_cast<std::ptrdiff_t>(dur.size() + keep));
             if (keep != 0 && rng_.below(2) == 0) {

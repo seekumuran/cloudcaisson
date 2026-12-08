@@ -23,6 +23,10 @@ MAX_LINE = 400
 
 DIAGNOSTIC = re.compile(r"^(?P<loc>[^\s:][^:]*:\d+(?::\d+)?): (?:fatal )?(?P<kind>error|warning): ")
 CONTEXT = re.compile(r": In (?:member )?function |: In instantiation of |: In lambda function|: required from ")
+LINKER = re.compile(r"undefined reference to|ld(\.lld)?: error|ld: error|error: linker command failed|"
+                    r"collect2: error|multiple definition of|cannot find -l")
+CTEST_NOISE = re.compile(r"^\s*Start\s+\d+: |^\s*\d+/\d+ Test\s+#\d+: .*Passed|^Running main\(\) from |"
+                         r"^Note: Google Test filter|^\[(==========|----------)\]|^\s*$")
 COMMAND = re.compile(r"(^|\s)-c\s+\S+\.(?:cpp|cc|c)\b.*-o\s|(^|\s)-o\s+\S+\.o(bj)?\s.*\s-c\s")
 TEST_EVENT = re.compile(
     r"(CMake Error|\[  FAILED  \]|\*\*\*Failed|\(Failed\)|\(Timeout\)|Failure$|Expected|Which is|Value of|"
@@ -50,7 +54,7 @@ def compiler_report(lines):
             context = shorten(line)
             continue
         m = DIAGNOSTIC.match(shorten(line))
-        if m:
+        if m or LINKER.search(line):
             text = shorten(line)
             if text not in seen:
                 seen.add(text)
@@ -63,14 +67,22 @@ def compiler_report(lines):
 
 
 def test_report(lines):
+    lines = [l for l in lines if not CTEST_NOISE.search(l)]
     keep = set()
     for i, line in enumerate(lines):
         if TEST_EVENT.search(line) and not COMMAND.search(line):
+            # The [ RUN ] line above names the test; keep it with the failure.
+            run = next((j for j in range(i, max(-1, i - 40), -1) if "[ RUN      ]" in lines[j]), None)
+            if run is not None:
+                keep.add(run)
             keep.update(range(i, min(len(lines), i + CONTEXT_AFTER + 1)))
     return [shorten(lines[i]) for i in sorted(keep) if not COMMAND.search(lines[i])]
 
 
 def main():
+    # The Windows console code page cannot encode everything tests print; never let the logger
+    # itself fail the step.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if "--" not in sys.argv:
         sys.exit("usage: run_logged.py <title> -- <command> [args...]")
     split = sys.argv.index("--")

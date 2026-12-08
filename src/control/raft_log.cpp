@@ -24,13 +24,13 @@ std::optional<Term> RaftLog::term_at(Index index) const noexcept {
 }
 
 const LogEntry& RaftLog::at(Index index) const noexcept {
-    return entries_[static_cast<std::size_t>(index - first_index())];
+    return entries_[index - first_index()];
 }
 
 void RaftLog::append(LogEntry entry) { entries_.push_back(std::move(entry)); }
 
 void RaftLog::truncate_from(Index index) {
-    entries_.resize(static_cast<std::size_t>(index - first_index()));
+    entries_.resize(index - first_index());
 }
 
 std::vector<LogEntry> RaftLog::slice(Index lo, Index hi, std::size_t max_entries, std::size_t max_bytes) const {

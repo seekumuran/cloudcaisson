@@ -695,7 +695,13 @@ TEST_F(SqlOptimizer, MutatedQueriesOptimizeSafely) {
     };
     std::mt19937 rng(5U);
     const std::string alphabet = "uoi.()=<>,*+-'0123456789 adnty";
-    const auto pick = [&](std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); };
+    // std::uniform_int_distribution is implementation-defined (libstdc++ and libc++ draw
+    // different values), but mt19937's raw output is fixed by the standard: reduce it directly
+    // so every platform runs the same mutations and the threshold below means the same thing.
+    const auto pick = [&](std::size_t n) {
+        const std::size_t draw = rng();
+        return draw % n;
+    };
     int optimized = 0;
     for (int i = 0; i < 1500; ++i) {
         std::string sql = corpus[pick(corpus.size())];

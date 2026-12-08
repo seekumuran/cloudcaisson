@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <iterator>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace blackbox::nl2sql {
@@ -89,9 +91,12 @@ void only_keys(const Node& mapping, const std::string& where, std::initializer_l
     }
 }
 
-const Node& expect(const Node& node, NodeKind kind, const std::string& where) {
+// Returns `node` itself (it outlives the call); `where` only labels the error. A string_view
+// label means a temporary label (path + ".x") binds to no reference parameter, so GCC's
+// -Wdangling-reference heuristic has nothing to flag at the call sites.
+const Node& expect(const Node& node, NodeKind kind, std::string_view where) {
     if (!node.is(kind)) {
-        fail(Errc::invalid_intent, node, where + ": expected " + std::string(contracts::to_string(kind)));
+        fail(Errc::invalid_intent, node, std::string(where) + ": expected " + std::string(contracts::to_string(kind)));
     }
     return node;
 }
@@ -315,7 +320,7 @@ Intent parse_root(const Node& root) {
             if (field != nullptr) {
                 key.field = phrase(*field, "sort[].field");
             } else {
-                key.measure = static_cast<std::size_t>(unsigned_integer(*measure, "sort[].measure"));
+                key.measure = unsigned_integer(*measure, "sort[].measure");
             }
             if (const Node* desc = s.find("descending")) {
                 key.descending = expect(*desc, NodeKind::boolean, "sort[].descending").as_bool();

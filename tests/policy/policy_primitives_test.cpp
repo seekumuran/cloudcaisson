@@ -168,7 +168,8 @@ TEST_F(CredentialTest, MalformedTokensNeverVerify) {
     }
     std::mt19937_64 rng(31);
     for (int i = 0; i < 2000; ++i) {
-        std::string noise(static_cast<std::size_t>(rng() % 200), '\0');
+        const std::size_t noise_length = rng() % 200;
+        std::string noise(noise_length, '\0');
         for (char& c : noise) {
             c = static_cast<char>(rng() % 128);
         }

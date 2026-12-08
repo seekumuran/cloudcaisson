@@ -97,7 +97,7 @@ LogicalType type_of(const Value& value) {
 Timestamp current_time() {
     const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::system_clock::now().time_since_epoch());
-    return Timestamp{static_cast<std::int64_t>(micros.count())};
+    return Timestamp{micros.count()};
 }
 
 /// Writes the catalog into `txn` and commits it.

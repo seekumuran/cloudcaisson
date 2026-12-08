@@ -107,7 +107,9 @@ public:
     [[nodiscard]] std::size_t si_violations() const {
         std::size_t bad = 0;
         for (const Recorded& r : committed_) {
-            bad += reads_match(r, state_at(r.read_ts)) ? 0 : 1;
+            if (!(reads_match(r, state_at(r.read_ts)))) {
+                ++bad;
+            }
         }
         for (std::size_t i = 0; i < writers_.size(); ++i) {
             for (std::size_t j = i + 1; j < writers_.size(); ++j) {
@@ -133,7 +135,9 @@ public:
         std::size_t bad = 0;
         for (const Recorded& r : committed_) {
             const Timestamp at = r.commit_ts != 0 ? r.commit_ts - 1 : r.read_ts;
-            bad += reads_match(r, state_at(at)) ? 0 : 1;
+            if (!(reads_match(r, state_at(at)))) {
+                ++bad;
+            }
         }
         return bad;
     }
@@ -308,7 +312,9 @@ void forced_write_skew(IsolationLevel level, int& both_committed, std::size_t& s
                 }
                 sync.arrive_and_wait();
                 if (t == 0) {
-                    both_committed += commits_this_round.load() == 2 ? 1 : 0;
+                    if (commits_this_round.load() == 2) {
+                        ++both_committed;
+                    }
                     EXPECT_GE(commits_this_round.load(), 1) << "someone must win each round";
                     commits_this_round.store(0);
                     round_counter.fetch_add(1);

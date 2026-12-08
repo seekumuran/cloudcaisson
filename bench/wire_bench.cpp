@@ -32,7 +32,7 @@ void BM_Crc32c(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(crc32c(data));
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * state.range(0));
+    state.SetBytesProcessed(state.iterations() * state.range(0));
     state.SetLabel(crc32c_hardware_accelerated() ? "sse4.2" : "portable");
 }
 BENCHMARK(BM_Crc32c)->Arg(64)->Arg(4096)->Arg(1 << 20);
@@ -42,7 +42,7 @@ void BM_Crc32cPortable(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(crc32c_extend_portable(0, data));
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * state.range(0));
+    state.SetBytesProcessed(state.iterations() * state.range(0));
 }
 BENCHMARK(BM_Crc32cPortable)->Arg(64)->Arg(4096)->Arg(1 << 20);
 
@@ -53,7 +53,7 @@ void BM_EncodeFrameInto(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(encode_frame_into(header_for(++correlation), payload, out));
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(out.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(out.size()));
 }
 BENCHMARK(BM_EncodeFrameInto)->Arg(0)->Arg(256)->Arg(64 << 10);
 
@@ -63,7 +63,7 @@ void BM_DecodeFrame(benchmark::State& state) {
     for (auto _ : state) {
         benchmark::DoNotOptimize(decode_frame(frame.bytes.bytes()));
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) *
+    state.SetBytesProcessed(state.iterations() *
                             static_cast<std::int64_t>(frame.bytes.size()));
 }
 BENCHMARK(BM_DecodeFrame)->Arg(0)->Arg(256)->Arg(64 << 10);
@@ -92,7 +92,7 @@ void BM_StreamDecoder(benchmark::State& state) {
         }
         benchmark::DoNotOptimize(frames);
     }
-    state.SetBytesProcessed(static_cast<std::int64_t>(state.iterations()) * static_cast<std::int64_t>(stream.size()));
+    state.SetBytesProcessed(state.iterations() * static_cast<std::int64_t>(stream.size()));
 }
 BENCHMARK(BM_StreamDecoder);
 

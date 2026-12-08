@@ -165,6 +165,17 @@ Connection::Connection(std::shared_ptr<Transport> socket, ConnectionRole role, C
       next_local_stream_id_(role == ConnectionRole::client ? 1 : 2) {}
 
 Connection::~Connection() {
+    // A handler that captures its own stream (stream->on_message([stream] ...)) keeps that
+    // stream alive through a cycle: the stream owns the handler. terminate() and stream
+    // completion break such cycles by dropping the handlers; a connection destroyed while
+    // streams are still open must do the same, or those streams leak. Handlers are discarded,
+    // never invoked, here.
+    for (auto& [id, stream] : streams_) {
+        stream->on_message_ = nullptr;
+        stream->on_readable_ = nullptr;
+        stream->on_writable_ = nullptr;
+        stream->on_close_ = nullptr;
+    }
     if (socket_) {
         socket_->close();
     }

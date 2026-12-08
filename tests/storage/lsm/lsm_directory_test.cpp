@@ -17,7 +17,9 @@ namespace {
 
 std::vector<std::byte> b(const std::string& text) {
     std::vector<std::byte> out(text.size());
-    std::memcpy(out.data(), text.data(), text.size());
+    if (!text.empty()) {  // memcpy with the null data() of an empty vector is UB
+        std::memcpy(out.data(), text.data(), text.size());
+    }
     return out;
 }
 

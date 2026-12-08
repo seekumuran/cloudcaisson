@@ -101,7 +101,7 @@ std::vector<std::uint32_t> prompt_tokens(const Options& o) {
     std::mt19937 rng(38);
     std::vector<std::uint32_t> t(o.prompt);
     for (std::uint32_t& x : t) {
-        x = rng() % o.config.vocab;
+        x = static_cast<std::uint32_t>(rng() % o.config.vocab);  // < vocab
     }
     return t;
 }

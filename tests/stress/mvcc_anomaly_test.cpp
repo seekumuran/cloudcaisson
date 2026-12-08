@@ -72,8 +72,8 @@ class Anomalies : public ::testing::TestWithParam<IsolationLevel> {};
 
 INSTANTIATE_TEST_SUITE_P(BothLevels, Anomalies,
                          ::testing::Values(IsolationLevel::snapshot, IsolationLevel::serializable),
-                         [](const auto& info) {
-                             return info.param == IsolationLevel::snapshot ? "Snapshot" : "Serializable";
+                         [](const auto& param_info) {
+                             return param_info.param == IsolationLevel::snapshot ? "Snapshot" : "Serializable";
                          });
 
 TEST_P(Anomalies, NoDirtyRead) {

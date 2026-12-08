@@ -191,7 +191,9 @@ TEST(RaftMembership, ChaosWithMembershipChangesKeepsOneLeaderPerTerm) {
                     const bool member =
                         std::any_of(members.begin(), members.end(), [&](const Member& m) { return m.id == id; });
                     if (!member || members.size() > 2) {
-                        changes += cluster.change_membership(id, !member) ? 0 : 1;
+                        if (!(cluster.change_membership(id, !member))) {
+                            ++changes;
+                        }
                     }
                 }
             } else if (dice < 28) {

@@ -247,7 +247,9 @@ TEST_F(GateTest, TamperedLogsAreRefused) {
         std::unique_ptr<ApprovalGate> g;
         const std::error_code ec = ApprovalGate::open(&copy, directory, standard_policy(), [] { return kStart; }, {}, g);
         EXPECT_TRUE(ec == HitlErrc::log_corrupt) << "flip at byte " << at << " was accepted";
-        refused += ec ? 1 : 0;
+        if (ec) {
+            ++refused;
+        }
     }
     EXPECT_EQ(refused, (original.size() + 12) / 13);
 }
