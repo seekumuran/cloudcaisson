@@ -58,17 +58,17 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Cache dependency archives
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: .deps-cache
           key: deps-${{ hashFiles('cmake/BlackboxDependencies.cmake') }}
           restore-keys: deps-
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -114,11 +114,14 @@ jobs:
           choco install ninja --no-progress -y
 
       # ---- Build and test (identical on every platform) -----------------------------------
+      # run_logged.py streams the output and, on failure, also publishes the relevant lines as
+      # annotations on the run page.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: python .github/scripts/run_logged.py configure -- cmake --preset ${{ matrix.preset }}
 
       - name: Build
-        run: cmake --build ${{ matrix.build_dir }} -j 4
+        # -k 0: report every broken translation unit in one run, not just the first.
+        run: python .github/scripts/run_logged.py build -- cmake --build ${{ matrix.build_dir }} -j 4 -- -k 0
 
       - name: Test
-        run: ctest --test-dir ${{ matrix.build_dir }} --output-on-failure -j 4 ${{ matrix.ctest_args }}
+        run: python .github/scripts/run_logged.py test -- ctest --test-dir ${{ matrix.build_dir }} --output-on-failure -j 4 ${{ matrix.ctest_args }}
