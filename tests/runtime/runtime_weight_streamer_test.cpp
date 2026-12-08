@@ -284,16 +284,22 @@ TEST(RuntimeWeightStreamer, DoubleBufferingHidesIoBehindCompute) {
 #else
     const Model model(8, 32);
     // Reads take 20 ms, compute 35 ms: with overlap, only the first layer's read is exposed.
-    // A loaded machine (ctest -j on a shared CI runner) can only stretch sleeps and reads, which
-    // hides less I/O, never more - so the best of a few trials is the honest measurement.
+    // A loaded machine (ctest -j on a shared CI runner) stretches every sleep and read, which
+    // can only hide less I/O, never more - so each property is checked on the best of a few
+    // trials, and the exposed-stall bound is relative to the serial baseline measured on the
+    // same machine rather than an absolute number of milliseconds.
+    const auto warm = [](const StreamingStats& s) { return s.stall_time - s.first_stall; };
+    const StreamingStats serial = run_pipeline(model, 1, 20ms, 35ms);
+    const auto hidden = [&](const StreamingStats& s) {
+        return s.overlap_efficiency() > 0.75 && warm(s) * 4 < warm(serial);
+    };
     StreamingStats overlapped = run_pipeline(model, 2, 20ms, 35ms);
-    for (int trial = 1; trial < 3 && overlapped.overlap_efficiency() <= 0.75; ++trial) {
+    for (int trial = 1; trial < 4 && !hidden(overlapped); ++trial) {
         const StreamingStats retry = run_pipeline(model, 2, 20ms, 35ms);
-        if (retry.overlap_efficiency() > overlapped.overlap_efficiency()) {
+        if (warm(retry) < warm(overlapped)) {
             overlapped = retry;
         }
     }
-    const StreamingStats serial = run_pipeline(model, 1, 20ms, 35ms);
     const auto ms = [](std::chrono::nanoseconds ns) { return static_cast<double>(ns.count()) / 1e6; };
     std::cout << "[overlap] double-buffered: stall " << ms(overlapped.stall_time) << " ms (cold start "
               << ms(overlapped.first_stall) << " ms) of io " << ms(overlapped.io_time)
@@ -306,8 +312,8 @@ TEST(RuntimeWeightStreamer, DoubleBufferingHidesIoBehindCompute) {
                                                      << overlapped.io_time.count() << "ns";
     EXPECT_LT(serial.overlap_efficiency(), 0.25);
     // The serial baseline waits for every read; the pipeline only for (about) the first one.
-    EXPECT_GT(serial.stall_time - serial.first_stall, 7 * 15ms);
-    EXPECT_LT(overlapped.stall_time - overlapped.first_stall, 7 * 5ms);
+    EXPECT_GT(warm(serial), 7 * 15ms);
+    EXPECT_LT(warm(overlapped) * 4, warm(serial));
     EXPECT_GE(overlapped.first_stall, 15ms);  // The cold start cannot be hidden.
 #endif
 }

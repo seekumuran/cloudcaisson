@@ -10,8 +10,9 @@ set(BLACKBOX_TEST_ENVIRONMENT
   "ASAN_OPTIONS=${_bb_asan_options}"
   "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1"
   # Only read by TSan builds (tsan preset): fail on the first race and keep the lock-order
-  # (potential deadlock) checker on, with both stacks for every report.
-  "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1:suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp")
+  # (potential deadlock) checker on, with both stacks for every report. gtest binaries also
+  # carry these settings (and the suppressions) built in: support/tsan_defaults.cpp.
+  "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1")
 unset(_bb_asan_options)
 
 # Tests that assert wall-clock throughput skip themselves under ThreadSanitizer's slowdown.
@@ -34,6 +35,9 @@ function(blackbox_add_test name)
     message(FATAL_ERROR "blackbox_add_test(${name}): SOURCES is required")
   endif()
   add_executable(${name} ${ARG_SOURCES})
+  if(BLACKBOX_ENABLE_TSAN)
+    target_sources(${name} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/support/tsan_defaults.cpp")
+  endif()
   target_link_libraries(${name} PRIVATE
     blackbox::blackbox
     blackbox::warnings
