@@ -102,7 +102,7 @@ std::string value_for(std::mt19937_64& rng, std::uint64_t key) {
     // Sequenced explicitly: function arguments are evaluated in an unspecified order (GCC goes
     // right to left, Clang left to right), which made the workload differ by compiler.
     const auto fill = static_cast<char>('a' + rng() % 26);
-    const auto length = static_cast<std::size_t>(rng() % 120);
+    const std::size_t length = rng() % 120;
     return "v" + std::to_string(key) + ":" + std::string(length, fill);
 }
 

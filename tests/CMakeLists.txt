@@ -10,8 +10,13 @@ set(BLACKBOX_TEST_ENVIRONMENT
   "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1"
   # Only read by TSan builds (tsan preset): fail on the first race and keep the lock-order
   # (potential deadlock) checker on, with both stacks for every report.
-  "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1")
+  "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1:suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tsan.supp")
 unset(_bb_asan_options)
+
+# Tests that assert wall-clock throughput skip themselves under ThreadSanitizer's slowdown.
+if(BLACKBOX_ENABLE_TSAN)
+  add_compile_definitions(BLACKBOX_UNDER_TSAN=1)
+endif()
 
 # blackbox_add_test(<name> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>] [SERIAL])
 #

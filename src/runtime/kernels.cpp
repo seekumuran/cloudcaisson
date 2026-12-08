@@ -137,6 +137,16 @@ std::atomic<Isa>& active() noexcept {
     return isa;
 }
 
+/// Whether kernels_avx2.cpp is part of this build (x86-64 only). Every AVX2 call sits under
+/// `if constexpr (kAvx2Built)`: on other targets those calls are discarded statements, so the
+/// avx2:: functions need no definition there (an unoptimised build would otherwise still
+/// reference them behind the runtime check and fail to link, e.g. on arm64 macOS).
+#if defined(BLACKBOX_RUNTIME_HAS_AVX2)
+constexpr bool kAvx2Built = true;
+#else
+constexpr bool kAvx2Built = false;
+#endif
+
 bool use_avx2() noexcept {
 #if defined(BLACKBOX_RUNTIME_HAS_AVX2)
     return active().load(std::memory_order_relaxed) == Isa::avx2;
@@ -204,7 +214,7 @@ const char* isa_name(Isa isa) noexcept { return isa == Isa::avx2 ? "avx2+fma+f16
 
 void gemv(const Matrix& w, const float* x, float* y, ThreadPool* pool) noexcept {
     const int code = dtype_code(w.dtype);
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         parallel_for(pool, w.rows, row_grain(w), [&](std::size_t r0, std::size_t r1) {
             avx2::gemv_rows(w.data, code, w.cols, x, y, r0, r1);
         });
@@ -223,7 +233,7 @@ void gemm(const Matrix& w, const float* x, std::size_t batch, float* y, ThreadPo
         return;
     }
     const int code = dtype_code(w.dtype);
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         parallel_for(pool, w.rows, row_grain(w), [&](std::size_t r0, std::size_t r1) {
             avx2::gemm_rows(w.data, code, w.cols, x, batch, y, w.rows, r0, r1);
         });
@@ -240,7 +250,7 @@ void gemm(const Matrix& w, const float* x, std::size_t batch, float* y, ThreadPo
 
 void row_to_f32(const Matrix& w, std::size_t row, float* out) noexcept {
     const int code = dtype_code(w.dtype);
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         const std::size_t width = code == 0 ? 4 : 2;
         avx2::row_to_f32(static_cast<const std::byte*>(w.data) + row * w.cols * width, code, w.cols, out);
         return;
@@ -251,7 +261,7 @@ void row_to_f32(const Matrix& w, std::size_t row, float* out) noexcept {
 }
 
 void rmsnorm(const float* x, const float* weight, float* out, std::size_t n, float eps) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::rmsnorm(x, weight, out, n, eps);
         return;
     }
@@ -266,7 +276,7 @@ void rmsnorm(const float* x, const float* weight, float* out, std::size_t n, flo
 }
 
 void swiglu(float* gate, const float* up, std::size_t n) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::swiglu(gate, up, n);
         return;
     }
@@ -277,7 +287,7 @@ void swiglu(float* gate, const float* up, std::size_t n) noexcept {
 }
 
 void softmax(float* x, std::size_t n) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::softmax(x, n);
         return;
     }
@@ -297,7 +307,7 @@ void softmax(float* x, std::size_t n) noexcept {
 }
 
 float dot(const float* a, const float* b, std::size_t n) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         return avx2::dot(a, b, n);
     }
     float s = 0;
@@ -308,7 +318,7 @@ float dot(const float* a, const float* b, std::size_t n) noexcept {
 }
 
 void axpy(float a, const float* x, float* y, std::size_t n) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::axpy(a, x, y, n);
         return;
     }
@@ -318,7 +328,7 @@ void axpy(float a, const float* x, float* y, std::size_t n) noexcept {
 }
 
 void add(float* y, const float* x, std::size_t n) noexcept {
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::add(y, x, n);
         return;
     }
@@ -349,7 +359,7 @@ void rope(float* v, std::size_t heads, std::size_t pos, const RopeTable& table) 
     const std::size_t hd = table.head_dim();
     const float* c = table.cos(pos);
     const float* s = table.sin(pos);
-    if (use_avx2()) {
+    if constexpr (kAvx2Built) if (use_avx2()) {
         avx2::rope(v, heads, hd, c, s);
         return;
     }
