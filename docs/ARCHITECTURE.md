@@ -1347,6 +1347,17 @@ I/O, starts no threads and reads no clock.
     timeout steps down and stops accepting proposals.
   - Leader stickiness (thesis §4.2.3): followers that heard from a leader
     within the base election timeout ignore RequestVote.
+  - Pre-Vote (thesis §9.6, `RaftConfig::pre_vote`, on by default): when its
+    election timeout fires, a node becomes a *pre-candidate* and sends
+    `PreVote` for `term + 1` without changing its own term or vote. A voter
+    grants it only if that term is newer than its own, the candidate's log is
+    up to date, and it has not heard from a leader within the base election
+    timeout (leaders never grant). Granting changes nothing on the voter. Only
+    a majority of grants starts the real election; a rejection that carries a
+    newer term makes the pre-candidate a follower in that term. A node cut off
+    from a healthy majority therefore keeps its term while partitioned and
+    cannot depose the leader when it rejoins. `campaign()` (an explicit request)
+    skips Pre-Vote.
 - **Testing** (`tests/control/`). `raft_sim.hpp` hosts real `RaftNode`s
   exactly as a production host would. It persists each `Ready` to a
   per-node disk and runs them over a network that drops (15%), duplicates
@@ -1455,7 +1466,6 @@ I/O, starts no threads and reads no clock.
       that bug.
 - **Limitations.**
   - No joint consensus (single-server changes only) and no learner role.
-  - No PreVote: a node rejoining with an inflated term forces one election.
   - No ReadIndex or lease reads, and no leadership transfer.
   - A snapshot travels in one message, so it is bounded by bb-wire's 16 MiB
     `max_message_bytes`.
@@ -2997,9 +3007,17 @@ CLI: `python -m chaos gen|run|sweep|shrink|points`.
   acknowledgements could also leave a committed entry without a majority.
 - **Saga replay (fixed).** The fail points of the process fired inside
   `verify_replay`'s sandbox engine.
-- **Not fixed (availability, not safety).** There is no Pre-Vote. After a
-  heal, a minority that kept campaigning has a high term and deposes a
-  healthy leader.
+- **Raft availability (fixed).** Without Pre-Vote, a follower cut off from a
+  healthy majority kept campaigning, and after the heal its inflated term
+  deposed the leader for nothing. Pre-Vote (see bb-control) fixes it. The
+  scenario `ChaosSim.PreVoteKeepsAHealedMinorityFromDeposingTheLeader` isolates
+  one follower for 400 ticks with `partition_leader` (`minority: 4`): with
+  Pre-Vote the run has one leader and no step-down; the same plan with
+  `"pre_vote": false` (kept as the control) shows the deposition. The chaos
+  plan's `pre_vote` key and the `leader_stepdowns` statistic were added for it.
+  The bug-detection seeds in `python/tests/test_chaos_bugs.py` were re-found
+  with Pre-Vote on, since calmer elections changed which schedules expose each
+  injected host bug.
 
 ### Tests
 

@@ -334,6 +334,7 @@ public:
             h.config.voters = ids_;
             h.config.election_ticks = plan.election_ticks;
             h.config.heartbeat_ticks = plan.heartbeat_ticks;
+            h.config.pre_vote = plan.pre_vote;
             h.config.seed = seeds.next() | 1u;  // 0 would mean std::random_device
             h.disk = std::make_unique<SimDisk>(seeds.next());
             h.fp = std::make_unique<FailPointSet>(seeds.next());
@@ -779,6 +780,7 @@ private:
         h.leading = leading;
         const Term term = h.raft->term();
         if (!leading) {
+            ++result_.stats.leader_stepdowns;
             trace(event("stepdown").num("node", h.id).num("term", term).str("why", "role"));
             return;
         }
@@ -1319,6 +1321,7 @@ private:
                                       .num("messages_duplicated", s.messages_duplicated)
                                       .num("messages_blocked", s.messages_blocked)
                                       .num("leaders_elected", s.leaders_elected)
+                                      .num("leader_stepdowns", s.leader_stepdowns)
                                       .num("max_concurrent_leaders", s.max_concurrent_leaders)
                                       .num("split_brain_ticks", s.split_brain_ticks)
                                       .num("node_crashes", s.node_crashes)

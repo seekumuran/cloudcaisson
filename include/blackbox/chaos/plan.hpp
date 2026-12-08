@@ -139,6 +139,7 @@ struct ChaosPlan {
     std::uint64_t settle_ticks{4000};  ///< Max length of the fault-free settle phase.
     int election_ticks{10};
     int heartbeat_ticks{2};
+    bool pre_vote{true};  ///< RaftConfig::pre_vote on every node ("pre_vote" in JSON).
     std::uint64_t compact_every{0};  ///< Compact a node's log every this many applied entries (0: never).
     std::uint64_t restart_delay{25};  ///< A fail-stopped process restarts this many ticks later.
     NetworkPlan network;

@@ -17,15 +17,16 @@ def setUpModule():
 
 
 # (bug, profile, nodes, seed, codes at least one of which must be reported). Seeds were found
-# by `python -m chaos sweep --profile storm --bug <bug>`; runs are deterministic, so they stay
-# found on every platform and build type.
+# by `python -m chaos sweep --profile storm --bug <bug>` (each also passes without the bug);
+# runs are deterministic, so they stay found on every platform and build type. Re-found after
+# Raft gained Pre-Vote: calmer elections changed which schedules expose each host bug.
 CASES = [
-    ("lying_fsync", "crash", 3, 1, {"state_machine_safety", "leader_completeness", "durability", "convergence"}),
-    ("forget_vote", "storm", 3, 30, {"election_safety"}),
-    ("send_before_persist", "storm", 3, 5, {"election_safety", "state_machine_safety", "durability",
-                                            "leader_completeness", "convergence"}),
-    ("send_before_persist", "storm", 5, 7, {"election_safety", "state_machine_safety", "durability",
-                                            "leader_completeness", "convergence"}),
+    ("lying_fsync", "crash", 3, 2, {"state_machine_safety", "leader_completeness", "durability", "convergence"}),
+    ("forget_vote", "storm", 3, 24, {"election_safety"}),
+    ("send_before_persist", "storm", 3, 78, {"election_safety", "state_machine_safety", "durability",
+                                             "leader_completeness", "convergence"}),
+    ("send_before_persist", "storm", 5, 17, {"election_safety", "state_machine_safety", "durability",
+                                             "leader_completeness", "convergence"}),
     ("non_idempotent_apply", "mixed", 3, 1, {"exactly_once"}),
 ]
 
@@ -47,7 +48,7 @@ class BugDetectionTest(unittest.TestCase):
                                 f"control without {bug} failed: {sorted(c.cpp_codes | c.python_codes)}")
 
     def test_split_brain_from_a_forgotten_vote_is_visible_in_the_trace(self):
-        v = judge(RUNNER, generate(30, "storm", nodes=3, ticks=1500, sagas=15, bugs=["forget_vote"]))
+        v = judge(RUNNER, generate(24, "storm", nodes=3, ticks=1500, sagas=15, bugs=["forget_vote"]))
         leaders: dict[int, set] = {}
         for e in v.result.of("leader"):
             leaders.setdefault(e["term"], set()).add(e["node"])

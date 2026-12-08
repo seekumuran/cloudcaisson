@@ -28,7 +28,14 @@
 //     next entry was compacted away receive InstallSnapshot;
 //   * check-quorum: a leader that has not heard from a majority for an election timeout steps
 //     down; followers that heard from a live leader within the minimum election timeout ignore
-//     disruptive RequestVotes (thesis §4.2.3).
+//     disruptive RequestVotes (thesis §4.2.3);
+//   * Pre-Vote (thesis §9.6, RaftConfig::pre_vote): a node whose election timeout fires first
+//     becomes a pre-candidate and asks the voters whether they *would* vote for it in term + 1,
+//     changing neither its own term or vote nor theirs. Voters grant only if that term is
+//     newer than theirs, the candidate's log is up to date, and they have not heard from a
+//     leader within the base election timeout. Only after a majority of grants does it start a
+//     real election. A node that was partitioned away (and timed out over and over) therefore
+//     cannot depose a healthy leader with an inflated term when it rejoins.
 //
 // Membership changes (thesis §4.1–4.3, single-server changes): propose_membership() appends a
 // `config` entry listing the new members, which must differ from the current configuration by
@@ -130,6 +137,8 @@ enum class MessageType : std::uint8_t {
     append_entries_response,
     install_snapshot,
     install_snapshot_response,
+    pre_vote,           ///< term = the term the sender would campaign in (its term + 1)
+    pre_vote_response,  ///< term = that proposed term if granted, else the responder's term
 };
 
 [[nodiscard]] const char* to_string(MessageType type) noexcept;
@@ -140,10 +149,10 @@ struct Message {
     NodeId from{kNoNode};
     NodeId to{kNoNode};
     Term term{0};
-    // request_vote
+    // request_vote / pre_vote
     Index last_log_index{0};
     Term last_log_term{0};
-    // request_vote_response
+    // request_vote_response / pre_vote_response
     bool vote_granted{false};
     // append_entries
     Index prev_log_index{0};
@@ -165,6 +174,7 @@ enum class Role : std::uint8_t {
     follower,
     candidate,
     leader,
+    pre_candidate,  ///< Collecting Pre-Votes; term and vote unchanged (see the file comment).
 };
 
 [[nodiscard]] const char* to_string(Role role) noexcept;
@@ -186,6 +196,8 @@ struct RaftConfig {
     bool leader_stickiness{true};
     /// Leaders step down after an election timeout without hearing from a majority.
     bool check_quorum{true};
+    /// Run a Pre-Vote round before every timeout-triggered election (thesis §9.6).
+    bool pre_vote{true};
 };
 
 /// What a node persisted, handed back to restart().
@@ -243,7 +255,8 @@ public:
     std::error_code propose(std::span<const std::byte> data, Index* index = nullptr);
     /// Proposes a new configuration (leader only); see the file comment for the rules.
     std::error_code propose_membership(std::vector<Member> members, Index* index = nullptr);
-    /// Starts an election now (as if the election timeout fired); no-op for non-voters.
+    /// Starts a real election now, skipping Pre-Vote (an explicit request, e.g. a leadership
+    /// hand-over); no-op for non-voters. Timeout-triggered elections run Pre-Vote first.
     void campaign();
 
     [[nodiscard]] bool has_ready() const;
