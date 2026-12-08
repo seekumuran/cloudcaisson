@@ -190,7 +190,9 @@ private:
 
     Reactor* reactor_;
     std::uintptr_t handle_;
-    int family_;
+    // Read only by the IOCP backend, whose AcceptEx needs a pre-created socket of the
+    // listener's address family; POSIX accept() creates the socket itself.
+    [[maybe_unused]] int family_;
     bool accept_pending_{false};
 };
 

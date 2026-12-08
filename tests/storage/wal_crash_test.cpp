@@ -208,7 +208,7 @@ int run_child(const std::filesystem::path& dir, std::int64_t kill_after_us, cons
 #else
     // std::system returns a wait status on POSIX: decode the child's exit code (or report a
     // signal death as 128 + signal, the shell convention).
-    const int status = std::system(command.c_str());
+    int status = std::system(command.c_str());  // not const: macOS's W* macros cast &status to int*
     if (status != -1 && WIFEXITED(status)) {
         return WEXITSTATUS(status);
     }

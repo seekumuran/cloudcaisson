@@ -214,7 +214,15 @@ std::error_code SystemTelemetrySampler::sample(Telemetry& out) {
 
 std::error_code SystemTelemetrySampler::sample(Telemetry& out) {
     State& s = *state_;
-    const mach_port_t host = mach_host_self();
+    // mach_host_self() hands out a new send right on every call: release it on every path.
+    struct HostPort {
+        mach_port_t port{mach_host_self()};
+        HostPort() = default;
+        HostPort(const HostPort&) = delete;
+        HostPort& operator=(const HostPort&) = delete;
+        ~HostPort() { mach_port_deallocate(mach_task_self(), port); }
+    } host_port;
+    const mach_port_t host = host_port.port;
 
     host_cpu_load_info_data_t load{};
     mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;

@@ -110,7 +110,7 @@ bool attach(PersistentState& state, std::vector<LogEntry> entries) {
             return false;
         }
     }
-    state.entries.resize(static_cast<std::size_t>(first - base - 1));
+    state.entries.resize(first - base - 1);
     for (LogEntry& e : entries) {
         state.entries.push_back(std::move(e));
     }

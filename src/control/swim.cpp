@@ -222,7 +222,9 @@ public:
     [[nodiscard]] std::size_t live_count() const {
         std::size_t n = leaving_ ? 0 : 1;
         for (const auto& [id, m] : members_) {
-            n += live(m.state) ? 1 : 0;
+            if (live(m.state)) {
+                ++n;
+            }
         }
         return n;
     }

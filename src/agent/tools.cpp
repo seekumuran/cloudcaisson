@@ -166,7 +166,7 @@ std::variant<ArgSchema, std::string> parse_schema(const Node& n, const std::stri
                     if (const auto* e = std::get_if<std::string>(&child)) {
                         return *e;
                     }
-                    s.properties.emplace_back(m.key, std::get<ArgSchema>(std::move(child)));
+                    s.properties.push_back(ArgProperty{m.key, std::get<ArgSchema>(std::move(child))});
                 }
             }
             if (const Node* req = n.find("required")) {
@@ -178,7 +178,7 @@ std::variant<ArgSchema, std::string> parse_schema(const Node& n, const std::stri
                         return err(path + ".required", "must be an array of property names");
                     }
                     const bool known = std::any_of(s.properties.begin(), s.properties.end(),
-                                                   [&](const auto& p) { return p.first == r.as_string(); });
+                                                   [&](const ArgProperty& p) { return p.name == r.as_string(); });
                     if (!known) {
                         return err(path + ".required", "\"" + r.as_string() + "\" is not a declared property");
                     }
@@ -258,11 +258,11 @@ std::optional<std::string> validate(const ArgSchema& s, const Node& v, const std
             }
             for (const contracts::Member& m : v.members()) {
                 const auto it = std::find_if(s.properties.begin(), s.properties.end(),
-                                             [&](const auto& p) { return p.first == m.key; });
+                                             [&](const ArgProperty& p) { return p.name == m.key; });
                 if (it == s.properties.end()) {
                     return err(path, "unexpected property \"" + m.key + "\"");
                 }
-                if (auto e = validate(it->second, m.value, path + "." + m.key)) {
+                if (auto e = validate(it->schema, m.value, path + "." + m.key)) {
                     return e;
                 }
             }
@@ -336,7 +336,7 @@ void write_schema(std::string& out, const ArgSchema& s) {
             add("type", "\"object\"");
             add("additionalProperties", "false");
             std::vector<std::pair<std::string, std::string>> props;
-            for (const auto& [name, child] : s.properties) {
+            for (const auto& [name, child] : s.properties) {  // ArgProperty{name, schema}
                 std::string c;
                 write_schema(c, child);
                 props.emplace_back(name, c);
