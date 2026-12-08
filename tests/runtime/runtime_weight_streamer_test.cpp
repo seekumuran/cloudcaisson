@@ -263,7 +263,7 @@ TEST(RuntimeWeightStreamer, DeeperBufferingPrefetchesFurtherAndOneBufferIsSerial
 
 // ------------------------------------------------------------------------ overlap: measured
 
-StreamingStats run_pipeline(const Model& model, std::uint32_t buffers, std::chrono::milliseconds io,
+[[maybe_unused]] StreamingStats run_pipeline(const Model& model, std::uint32_t buffers, std::chrono::milliseconds io,
                             std::chrono::milliseconds compute) {
     AsyncFileReader file_reader = AsyncFileReader::open(model.path(), {});
     ProbeReader probe(file_reader);
@@ -281,7 +281,7 @@ TEST(RuntimeWeightStreamer, DoubleBufferingHidesIoBehindCompute) {
 #if defined(BLACKBOX_UNDER_TSAN)
     GTEST_SKIP() << "asserts wall-clock overlap; ThreadSanitizer's slowdown makes that meaningless "
                     "(the ASan jobs and the release benchmark cover it)";
-#endif
+#else
     const Model model(8, 32);
     // Reads take 20 ms, compute 35 ms: with overlap, only the first layer's read is exposed.
     const StreamingStats overlapped = run_pipeline(model, 2, 20ms, 35ms);
@@ -301,6 +301,7 @@ TEST(RuntimeWeightStreamer, DoubleBufferingHidesIoBehindCompute) {
     EXPECT_GT(serial.stall_time - serial.first_stall, 7 * 15ms);
     EXPECT_LT(overlapped.stall_time - overlapped.first_stall, 7 * 5ms);
     EXPECT_GE(overlapped.first_stall, 15ms);  // The cold start cannot be hidden.
+#endif
 }
 
 // ------------------------------------------------------------------------------- device
