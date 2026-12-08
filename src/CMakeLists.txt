@@ -35,7 +35,7 @@ target_compile_features(blackbox PUBLIC cxx_std_20)
 target_compile_definitions(blackbox PRIVATE
   BLACKBOX_SANITIZERS="${BLACKBOX_SANITIZERS_ENABLED}")
 target_link_libraries(blackbox
-  PUBLIC  blackbox::adapters blackbox::agent blackbox::chaos blackbox::contracts blackbox::control blackbox::finops blackbox::hitl blackbox::ledger blackbox::nl2sql blackbox::policy blackbox::redteam blackbox::runtime blackbox::saga blackbox::sched blackbox::storage blackbox::wire
+  PUBLIC  blackbox::adapters blackbox::nse blackbox::agent blackbox::chaos blackbox::contracts blackbox::control blackbox::finops blackbox::hitl blackbox::ledger blackbox::nl2sql blackbox::policy blackbox::redteam blackbox::runtime blackbox::saga blackbox::sched blackbox::storage blackbox::wire
   PRIVATE blackbox::warnings)
 
 add_subdirectory(cli)

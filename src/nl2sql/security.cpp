@@ -432,7 +432,9 @@ private:
             if (holds_any(viewer_, f.bypass_roles)) {
                 continue;
             }
-            const std::string& value = f.source == RowFilterSource::tenant ? viewer_.tenant : viewer_.subject;
+            const std::string& value = f.source == RowFilterSource::tenant    ? viewer_.tenant
+                                       : f.source == RowFilterSource::subject ? viewer_.subject
+                                                                              : f.value;
             filters.push_back(binary(sql::BinaryOp::eq, column(table.name, f.column), parameters_.add(sql::Value{value})));
         }
         if (!covered) {
@@ -483,6 +485,9 @@ std::optional<Diagnostic> validate(const DataSecurityPolicy& policy, const sql::
         }
         if (!filters.insert({f.table, f.column}).second) {
             return bad("two row filters on '" + f.table + "." + f.column + "'");
+        }
+        if ((f.source == RowFilterSource::constant) == f.value.empty()) {
+            return bad("row filter on '" + f.table + "." + f.column + "' must have a value exactly when its source is constant");
         }
     }
     std::set<std::pair<std::string, std::string>> masks;

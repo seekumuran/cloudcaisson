@@ -53,6 +53,24 @@ TEST(Cli, HelpListsEveryCommand) {
     }
 }
 
+TEST(Cli, NseCommandLine) {
+    EXPECT_TRUE(contains(run_cli({"--help"}).out, "  nse "));
+    const CliResult help = run_cli({"help", "nse"});
+    EXPECT_EQ(help.status, kExitSuccess);
+    EXPECT_TRUE(contains(help.out, "Usage: blackbox nse <subcommand>"));
+    EXPECT_TRUE(contains(help.out, "NSE Data & Analytics"));
+    EXPECT_EQ(run_cli({"nse", "--help"}).out, help.out);
+    EXPECT_EQ(run_cli({"nse"}).status, kExitUsage);
+    EXPECT_EQ(run_cli({"nse", "frobnicate"}).status, kExitUsage);
+    EXPECT_EQ(run_cli({"nse", "ask", "--bogus", "x"}).status, kExitUsage);
+    EXPECT_EQ(run_cli({"nse", "ask", "--approval=", "x"}).status, kExitUsage);
+    EXPECT_EQ(run_cli({"nse", "ask", "--user"}).status, kExitUsage);
+    // A state directory that was never reset: a clear failure, not a crash.
+    const CliResult missing = run_cli({"nse", "status", "--state", "no-such-nse-state-dir"});
+    EXPECT_EQ(missing.status, kExitFailure);
+    EXPECT_TRUE(contains(missing.err, "secrets.json"));
+}
+
 TEST(Cli, CommandHelp) {
     for (const char* command : {"validate", "plan", "inspect"}) {
         const CliResult via_help = run_cli({"help", command});

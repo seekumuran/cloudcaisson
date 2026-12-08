@@ -4,6 +4,7 @@ add_library(blackbox_cli STATIC
   cli.cpp
   inspect.cpp
   json_writer.cpp
+  nse.cpp
   plan.cpp
   render.cpp
   validate.cpp)

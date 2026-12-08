@@ -50,6 +50,7 @@ struct SecurityContext {
 enum class RowFilterSource : std::uint8_t {
     tenant,   ///< column = viewer's tenant
     subject,  ///< column = viewer's subject
+    constant, ///< column = RowFilter::value (a fixed partition, e.g. series = 'EQ')
 };
 
 struct RowFilter {
@@ -57,6 +58,7 @@ struct RowFilter {
     std::string column;
     RowFilterSource source{RowFilterSource::tenant};
     std::vector<std::string> bypass_roles;  ///< Viewers holding any of these are not filtered.
+    std::string value;                      ///< constant: the only value viewers may see.
 };
 
 enum class MaskMethod : std::uint8_t {
