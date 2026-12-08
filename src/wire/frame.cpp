@@ -55,6 +55,22 @@ HeaderCheck check_semantics(const FrameHeader& header) noexcept {
         }
         return {};
     }
+    if (flags.has(FrameFlag::goaway)) {
+        // A drain announcement stands alone, on the connection stream.
+        if (flags.bits() != static_cast<std::uint8_t>(FrameFlag::goaway)) {
+            return {WireError::invalid_flags, layout::kFlags};
+        }
+        if (header.stream_id != 0) {
+            return {WireError::invalid_goaway, layout::kStreamId};
+        }
+        if (header.correlation_id > kMaxGoawayStreamId) {
+            return {WireError::invalid_goaway, layout::kCorrelationId};
+        }
+        if (header.payload_length > kMaxGoawayReasonBytes) {
+            return {WireError::invalid_goaway, layout::kPayloadLength};
+        }
+        return {};
+    }
     if (flags.has(FrameFlag::error) && !flags.has(FrameFlag::response)) {
         return {WireError::invalid_flags, layout::kFlags};
     }
@@ -128,6 +144,8 @@ std::string_view to_string(WireError error) noexcept {
             return "buffer-too-small";
         case WireError::invalid_credit:
             return "invalid-credit";
+        case WireError::invalid_goaway:
+            return "invalid-goaway";
     }
     return "unknown";
 }
@@ -141,10 +159,10 @@ std::string_view describe(WireError error) noexcept {
         case WireError::unsupported_version:
             return "unsupported protocol version";
         case WireError::reserved_flags:
-            return "reserved flag bits 4-7 are set";
+            return "reserved flag bit 7 is set";
         case WireError::invalid_flags:
             return "invalid flag combination (error requires response; heartbeats allow only response; more "
-                   "excludes end_of_stream; credit stands alone)";
+                   "excludes end_of_stream; credit and goaway stand alone)";
         case WireError::invalid_stream_id:
             return "stream 0 is reserved for heartbeat frames";
         case WireError::invalid_heartbeat:
@@ -157,6 +175,8 @@ std::string_view describe(WireError error) noexcept {
             return "output buffer is too small for the encoded frame";
         case WireError::invalid_credit:
             return "credit frames carry no payload and grant 1 to 2^31-1 bytes";
+        case WireError::invalid_goaway:
+            return "goaway frames use stream 0, name a 32-bit stream ID and carry at most 1 KiB of reason text";
     }
     return "unknown error";
 }

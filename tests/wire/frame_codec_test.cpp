@@ -1,5 +1,6 @@
 #include "blackbox/wire/crc32c.hpp"
 #include "blackbox/wire/frame.hpp"
+#include "blackbox/wire/frame_decoder.hpp"
 
 #include "wire_test_support.hpp"
 
@@ -184,7 +185,7 @@ TEST(FrameEncoding, RejectsInvalidHeaders) {
     FrameHeader header = request(1, 1);
     header.version = 2;
     EXPECT_EQ(encode_error(header, payload), WireError::unsupported_version);
-    EXPECT_EQ(encode_error(request(1, 1, FrameFlags::from_bits(0x40)), payload), WireError::reserved_flags);
+    EXPECT_EQ(encode_error(request(1, 1, FrameFlags::from_bits(0x80)), payload), WireError::reserved_flags);
     EXPECT_EQ(encode_error(request(1, 1, FrameFlag::error), payload), WireError::invalid_flags);
     EXPECT_EQ(encode_error(request(0, 1), payload), WireError::invalid_stream_id);
     EXPECT_EQ(encode_error(request(1, 1, FrameFlag::heartbeat), {}), WireError::invalid_heartbeat);
@@ -192,6 +193,29 @@ TEST(FrameEncoding, RejectsInvalidHeaders) {
     EXPECT_EQ(encode_error(request(0, 1, FrameFlag::heartbeat | FrameFlag::end_of_stream), {}), WireError::invalid_flags);
     EXPECT_EQ(encode_error(request(1, 1, FrameFlag::error | FrameFlag::response), payload), WireError::none);
     EXPECT_EQ(validate_header(request(0, 1)), WireError::invalid_stream_id);
+}
+
+TEST(FrameEncoding, GoawayFramesStandAloneOnStreamZero) {
+    const std::vector<std::byte> reason = bytes_of("draining");
+    EXPECT_EQ(encode_frame(request(0, 7, FrameFlag::goaway), reason).error, WireError::none);
+    EXPECT_EQ(encode_frame(request(0, 0, FrameFlag::goaway), {}).error, WireError::none);  // nothing processed
+    EXPECT_EQ(encode_frame(request(0, kMaxGoawayStreamId, FrameFlag::goaway), {}).error, WireError::none);
+    EXPECT_EQ(encode_frame(request(3, 7, FrameFlag::goaway), {}).error, WireError::invalid_goaway);
+    EXPECT_EQ(encode_frame(request(0, kMaxGoawayStreamId + 1, FrameFlag::goaway), {}).error,
+              WireError::invalid_goaway);
+    EXPECT_EQ(encode_frame(request(0, 7, FrameFlag::goaway | FrameFlag::response), {}).error,
+              WireError::invalid_flags);
+    const std::vector<std::byte> too_long(kMaxGoawayReasonBytes + 1, std::byte{'x'});
+    EXPECT_EQ(encode_frame(request(0, 7, FrameFlag::goaway), too_long).error, WireError::invalid_goaway);
+
+    // And the decoder agrees.
+    const std::vector<std::byte> frame = frame_bytes(request(0, 7, FrameFlag::goaway), reason);
+    FrameDecoder decoder;
+    decoder.feed(BufferSlice::copy_of(frame));
+    const StreamDecodeResult result = decoder.next();
+    ASSERT_EQ(result.status, DecodeStatus::frame) << to_string(result.error);
+    EXPECT_TRUE(result.frame.header.flags.has(FrameFlag::goaway));
+    EXPECT_EQ(result.frame.header.correlation_id, 7u);
 }
 
 // ------------------------------------------------------------------------------ malformed frames

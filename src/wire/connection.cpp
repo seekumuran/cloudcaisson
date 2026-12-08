@@ -30,7 +30,6 @@ ConnectionOptions normalized(ConnectionOptions options) {
     options.stream_window = std::clamp(options.stream_window, kInitialWindow, kMaxWindow);
     options.connection_window = std::clamp(options.connection_window, kInitialWindow, kMaxWindow);
     options.stream_low_water = std::min(options.stream_low_water, options.stream_high_water);
-    options.connection_low_water = std::min(options.connection_low_water, options.connection_high_water);
     options.send_low_water = std::min(options.send_low_water, options.send_high_water);
     options.max_frames_per_write = std::max<std::size_t>(options.max_frames_per_write, 1);
     options.read_chunk_size = std::max(options.read_chunk_size, kHeaderSize);
@@ -257,6 +256,7 @@ void Connection::drain(std::chrono::milliseconds timeout, CloseHandler on_draine
     }
     if (state_ == ConnectionState::open) {
         state_ = ConnectionState::draining;
+        send_goaway();
         drain_timer_ = reactor_.schedule_after(timeout, [weak = weak_from_this()] {
             if (const auto self = weak.lock()) {
                 self->drain_timer_.reset();
@@ -320,6 +320,9 @@ std::optional<std::uint64_t> Connection::send_on(Stream& stream, BufferSlice pay
 
 void Connection::enqueue_control(FrameFlags flags, std::uint32_t stream_id, std::uint64_t correlation_id,
                                  BufferSlice payload, bool flow_controlled) {
+    if (fin_sent_) {
+        return;  // the send side is shut down: nothing may follow FIN
+    }
     FrameHeader header;
     header.flags = flags;
     header.stream_id = stream_id;
@@ -335,7 +338,7 @@ void Connection::enqueue_control(FrameFlags flags, std::uint32_t stream_id, std:
 }
 
 void Connection::enqueue_credit(std::uint32_t stream_id, std::uint64_t increment) {
-    if (increment == 0 || state_ == ConnectionState::closed) {
+    if (increment == 0 || state_ == ConnectionState::closed || fin_sent_) {
         return;
     }
     ++stats_.credit_frames_sent;
@@ -608,6 +611,10 @@ void Connection::handle_frame(Frame frame) {
         handle_credit(header);
         return;
     }
+    if (header.flags.has(FrameFlag::goaway)) {
+        handle_goaway(header);
+        return;
+    }
 
     // Every stream frame counts against the connection window, whatever happens to it.
     const std::size_t cost = kHeaderSize + frame.payload.size();
@@ -642,10 +649,16 @@ void Connection::handle_frame(Frame frame) {
     }
     last_peer_stream_id_ = id;
 
-    std::string_view refusal;
     if (state_ != ConnectionState::open) {
-        refusal = "stream refused: connection is draining";
-    } else if (!on_stream_) {
+        // A stream newer than the GOAWAY this side sent when it started draining: the peer
+        // learns from that GOAWAY that the stream was not processed. Dropping (rather than
+        // refusing) costs the peer no round trip and never writes after FIN.
+        ++stats_.frames_dropped;
+        return_connection_credit();
+        return;
+    }
+    std::string_view refusal;
+    if (!on_stream_) {
         refusal = "stream refused: this endpoint does not accept streams";
     } else if (peer_streams_open_ >= options_.max_concurrent_streams) {
         refusal = "stream refused: concurrent stream limit reached";
@@ -709,6 +722,57 @@ void Connection::handle_credit(const FrameHeader& header) {
     }
     flush();
     notify_writable();
+}
+
+void Connection::send_goaway() {
+    ++stats_.goaways_sent;
+    enqueue_control(FrameFlag::goaway, 0, last_peer_stream_id_, text_payload("draining"), false);
+}
+
+void Connection::handle_goaway(const FrameHeader& header) {
+    ++stats_.goaways_received;
+    const auto last = static_cast<std::uint32_t>(header.correlation_id);
+    peer_goaway_last_stream_ = last;
+    // Our streams above `last` never reached the peer's application: fail them as retryable.
+    std::vector<std::shared_ptr<Stream>> unprocessed;
+    for (const auto& [id, stream] : streams_) {
+        if (stream->local_ && id > last) {
+            unprocessed.push_back(stream);
+        }
+    }
+    for (const auto& stream : unprocessed) {
+        abandon_stream(stream, NetErrc::going_away);
+        if (state_ == ConnectionState::closed) {
+            return;
+        }
+    }
+    if (state_ == ConnectionState::open) {
+        // No timer of our own: the draining peer's drain timeout bounds this.
+        state_ = ConnectionState::draining;
+        send_goaway();
+    }
+    maybe_complete_close();
+}
+
+void Connection::abandon_stream(const std::shared_ptr<Stream>& stream, std::error_code reason) {
+    if (stream->finished_) {
+        return;
+    }
+    stream->finished_ = true;
+    queued_payload_bytes_ -= std::min(queued_payload_bytes_, stream->queued_bytes_);
+    stream->outbound_.clear();
+    stream->queued_bytes_ = 0;
+    stream->partial_.reset();
+    streams_.erase(stream->id_);
+    if (!stream->local_) {
+        --peer_streams_open_;
+    }
+    if (auto handler = std::move(stream->on_close_)) {
+        handler(*stream, reason);
+    }
+    stream->on_message_ = nullptr;
+    stream->on_readable_ = nullptr;
+    stream->on_writable_ = nullptr;
 }
 
 void Connection::receive_fragment(std::shared_ptr<Stream> stream, Frame frame, std::size_t cost) {
@@ -812,7 +876,6 @@ void Connection::consumed(Stream& stream, std::size_t cost) {
         return;
     }
     return_stream_credit(stream);
-    return_connection_credit();
     if (const auto found = streams_.find(stream.id_); found != streams_.end() && found->second.get() == &stream) {
         maybe_finish_stream(found->second);
     }
@@ -842,22 +905,18 @@ void Connection::return_stream_credit(Stream& stream) {
     enqueue_credit(stream.id_, increment);
 }
 
+// Connection credit comes back as soon as a frame has been accepted (into a stream's inbox or
+// reassembly buffer, or dropped), never later. The connection window therefore bounds only the
+// bytes in flight on the socket; buffered memory is bounded per stream by that stream's own
+// window and watermarks. Withholding connection credit because of buffered data would let a few
+// idle pull-mode streams starve every other stream on the connection (HTTP/2 implementations
+// avoid this the same way).
 void Connection::return_connection_credit() {
     if (state_ == ConnectionState::closed || unreturned_credit_ == 0) {
         return;
     }
-    const bool was_paused = credit_paused_;
-    if (inbox_bytes_ >= options_.connection_high_water) {
-        credit_paused_ = true;
-    } else if (inbox_bytes_ <= options_.connection_low_water) {
-        credit_paused_ = false;
-    }
-    if (credit_paused_) {
-        return;
-    }
-    const bool resumed = was_paused && !credit_paused_;
-    if (!resumed && unreturned_credit_ < options_.connection_window / 4) {
-        return;
+    if (unreturned_credit_ < options_.connection_window / 4) {
+        return;  // batch small grants; the sender still holds at least 3/4 of the window
     }
     const std::uint64_t increment = unreturned_credit_;
     unreturned_credit_ = 0;

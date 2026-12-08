@@ -2,6 +2,7 @@
 // over real loopback TCP.
 
 #include "blackbox/wire/connection.hpp"
+#include "blackbox/wire/frame_decoder.hpp"
 
 #include "wire_test_support.hpp"
 
@@ -9,9 +10,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -341,10 +346,17 @@ TEST_F(ConnectionTest, GracefulDrainLetsActiveStreamsFinish) {
     EXPECT_EQ(server_connections[0]->state(), ConnectionState::draining);
     EXPECT_FALSE(server_connections[0]->open_stream()) << "no new streams while draining";
 
-    // A stream the client opens now is refused, while the three active ones carry on.
+    // A stream the client opens now races the server's GOAWAY: the server drops it, and the
+    // GOAWAY tells the client it was not processed (retryable), while the three active ones
+    // carry on. The client stops opening streams too.
     auto late = open_request("late");
-    ASSERT_TRUE(wait([&] { return responses.count(late->id()) == 1; }));
-    EXPECT_EQ(responses[late->id()], "stream refused: connection is draining");
+    ASSERT_TRUE(wait([&] { return stream_results.count(late->id()) == 1; }));
+    EXPECT_EQ(stream_results[late->id()], NetErrc::going_away);
+    EXPECT_EQ(responses.count(late->id()), 0u);
+    ASSERT_TRUE(client->peer_goaway_last_stream().has_value());
+    EXPECT_EQ(*client->peer_goaway_last_stream(), 5u);
+    EXPECT_EQ(client->state(), ConnectionState::draining);
+    EXPECT_FALSE(client->open_stream()) << "no new streams after the peer's GOAWAY";
     EXPECT_FALSE(drained.has_value());
 
     for (auto& request : held) {
@@ -414,6 +426,66 @@ TEST_F(ConnectionTest, DrainingServerWithNoConnectionsCompletesImmediately) {
 }
 
 // ------------------------------------------------------------------------------ failures & faults
+
+// Regression (docs/ARCHITECTURE.md, former known limitation 2): a new peer stream arriving after
+// the drain's FIN used to be answered with a refusal written to the shut-down socket, closing
+// the connection with a write error instead of gracefully.
+TEST_F(ConnectionTest, StreamArrivingAfterDrainFinIsDroppedAndCloseStaysGraceful) {
+    server_streams = [](const std::shared_ptr<Stream>&) {};
+    start_server();
+    auto raw = connect_raw();
+    std::optional<std::error_code> server_closed;
+    server_connections[0]->on_close([&](std::error_code error) { server_closed = error; });
+
+    // Drain an idle connection: GOAWAY, then FIN at once.
+    server->drain(5s, [](std::error_code) {});
+
+    // Read everything the server sends until its FIN (end of stream).
+    std::vector<std::byte> received;
+    std::vector<std::byte> chunk(4096);
+    bool eof = false;
+    std::function<void()> read_more = [&] {
+        raw->read(chunk, [&](std::error_code error, std::size_t bytes) {
+            if (error || bytes == 0) {
+                eof = true;
+                return;
+            }
+            received.insert(received.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(bytes));
+            read_more();
+        });
+    };
+    read_more();
+    ASSERT_TRUE(wait([&] { return eof; }));
+
+    // The server announced the drain (after its initial credit grant): a GOAWAY naming no
+    // processed peer stream.
+    FrameDecoder decoder;
+    decoder.feed(BufferSlice::copy_of(received));
+    std::vector<FrameHeader> goaways;
+    for (StreamDecodeResult result = decoder.next(); result.status == DecodeStatus::frame; result = decoder.next()) {
+        if (result.frame.header.flags.has(FrameFlag::goaway)) {
+            goaways.push_back(result.frame.header);
+        }
+    }
+    ASSERT_EQ(goaways.size(), 1u);
+    EXPECT_EQ(goaways[0].correlation_id, 0u);
+
+    // Now, after the FIN, the peer opens a stream anyway, then finishes its side.
+    FrameHeader header;
+    header.stream_id = 1;
+    header.correlation_id = 1;
+    const EncodedFrame frame = encode_frame(header, bytes_of("too late"));
+    bool written = false;
+    raw->write({frame.bytes.bytes()}, [&](std::error_code, std::size_t) { written = true; });
+    ASSERT_TRUE(wait([&] { return written && server_connections[0]->stats().frames_dropped == 1; }));
+    raw->shutdown_send();
+
+    ASSERT_TRUE(wait([&] { return server_closed.has_value(); }));
+    EXPECT_FALSE(*server_closed) << server_connections[0]->close_detail();
+    EXPECT_EQ(server_connections[0]->close_detail(), "closed gracefully");
+    EXPECT_EQ(server_connections[0]->stats().streams_refused, 0u);
+    EXPECT_EQ(server_connections[0]->stats().goaways_sent, 1u);
+}
 
 TEST_F(ConnectionTest, GarbageBytesAreAProtocolError) {
     start_server();

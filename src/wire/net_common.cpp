@@ -45,6 +45,8 @@ public:
                 return "CloudCaisson-RPC protocol violation";
             case NetErrc::connection_closed:
                 return "connection closed";
+            case NetErrc::going_away:
+                return "peer is draining and did not process the stream (safe to retry)";
         }
         return "unknown network error";
     }

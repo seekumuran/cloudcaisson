@@ -396,17 +396,16 @@ TEST_F(FlowControlTest, SlowStreamsDoNotThrottleFastStreams) {
     }
 }
 
-TEST_F(FlowControlTest, ConnectionWindowBoundsTotalBufferedData) {
+TEST_F(FlowControlTest, StreamWatermarksBoundTotalBufferedData) {
     ConnectionOptions options;
-    options.stream_window = 256 * 1024;
-    options.stream_high_water = 256 * 1024;  // streams alone would allow far more
-    options.stream_low_water = 64 * 1024;
-    options.connection_window = 128 * 1024;
-    options.connection_high_water = 64 * 1024;
-    options.connection_low_water = 16 * 1024;
+    options.stream_window = kInitialWindow;
+    options.stream_high_water = 16 * 1024;
+    options.stream_low_water = 4 * 1024;
+    options.connection_window = 1024 * 1024;  // never the limit: buffering is bounded per stream
     constexpr std::size_t kStreams = 6;
-    constexpr std::size_t kMessages = 100;
+    constexpr std::size_t kMessages = 100;  // ~104 KB per stream > high water + window (80 KB)
     constexpr std::size_t kSize = 1024;
+    constexpr std::size_t kPerStreamBound = 16 * 1024 + kInitialWindow;
 
     std::vector<std::unique_ptr<SlowConsumer>> consumers;
     server_streams = [&](const std::shared_ptr<Stream>& stream) {
@@ -421,11 +420,11 @@ TEST_F(FlowControlTest, ConnectionWindowBoundsTotalBufferedData) {
             std::make_unique<Producer>(Producer{client->open_stream(), kMessages, [](std::size_t) { return kSize; }}));
         producers.back()->start();
     }
-    // With nothing consumed, the senders stall once the connection window is used up.
+    // With nothing consumed, every sender stalls on its own stream window.
     reactor.run_until([] { return false; }, 400ms);
     const auto& server_connection = server_connections[0];
-    EXPECT_LE(server_connection->stats().peak_connection_inbox_bytes,
-              options.connection_high_water + options.connection_window);
+    EXPECT_LE(server_connection->stats().peak_stream_inbox_bytes, kPerStreamBound);
+    EXPECT_LE(server_connection->stats().peak_connection_inbox_bytes, kStreams * kPerStreamBound);
     EXPECT_LT(server_connection->inbox_bytes(), kStreams * kMessages * (kSize + kHeaderSize));
     EXPECT_GT(client->stats().flow_control_stalls, 0u);
 
@@ -441,14 +440,76 @@ TEST_F(FlowControlTest, ConnectionWindowBoundsTotalBufferedData) {
     }
 }
 
+// Regression (docs/ARCHITECTURE.md, former known limitation 1): connection credit used to be
+// withheld while the sum of all pull-mode inboxes was above a connection watermark, so a few
+// idle streams starved every other stream. Reproduction from 2026-12-01 with default options:
+// three idle streams (~1.33 MB buffered) stopped a healthy push stream at 687 of 1,000 messages.
+TEST_F(FlowControlTest, IdleStreamsDoNotStallAHealthyPushStream) {
+    const ConnectionOptions options;  // defaults, exactly as in the original reproduction
+    constexpr std::size_t kIdleStreams = 4;
+    constexpr std::size_t kIdleMessages = 600;  // 600 KB each: well past what a stream buffers
+    constexpr std::size_t kHealthyMessages = 1000;
+    constexpr std::size_t kSize = 1024;
+
+    std::vector<std::shared_ptr<Stream>> idle;  // pull mode, never read until the very end
+    std::size_t healthy_received = 0;
+    bool healthy_intact = true;
+    server_streams = [&](const std::shared_ptr<Stream>& stream) {
+        if (idle.size() < kIdleStreams) {
+            idle.push_back(stream);
+            return;
+        }
+        stream->on_message([&](Stream&, const Message& message) {
+            healthy_intact = healthy_intact && intact(message.payload, healthy_received, kSize);
+            ++healthy_received;
+        });
+    };
+    start_server(options);
+    auto client = connect_client(options);
+
+    std::vector<std::unique_ptr<Producer>> idle_producers;
+    for (std::size_t i = 0; i < kIdleStreams; ++i) {
+        idle_producers.push_back(std::make_unique<Producer>(
+            Producer{client->open_stream(), kIdleMessages, [](std::size_t) { return kSize; }}));
+        idle_producers.back()->start();
+    }
+    // Let the idle streams fill their inboxes until each one stops granting credit.
+    const auto& server_connection = server_connections[0];
+    ASSERT_TRUE(wait([&] { return server_connection->inbox_bytes() >= 3 * 400 * 1024; }))
+        << "idle streams buffered only " << server_connection->inbox_bytes() << " bytes";
+    reactor.run_until([] { return false; }, 100ms);
+    ASSERT_GE(server_connection->inbox_bytes(), std::size_t{1024 * 1024})
+        << "the scenario must exceed the old 1 MiB connection watermark";
+
+    Producer healthy{client->open_stream(), kHealthyMessages, [](std::size_t) { return kSize; }};
+    healthy.start();
+    ASSERT_TRUE(wait([&] { return healthy_received == kHealthyMessages; }))
+        << "healthy push stream stalled at " << healthy_received << " of " << kHealthyMessages;
+    EXPECT_TRUE(healthy_intact);
+    // The idle streams are still bounded by their own windows, and nothing was lost.
+    for (const auto& stream : idle) {
+        EXPECT_LE(stream->inbox_bytes(), options.stream_high_water + options.stream_window);
+    }
+    std::vector<std::unique_ptr<SlowConsumer>> drain;
+    for (const auto& stream : idle) {
+        drain.push_back(std::make_unique<SlowConsumer>(SlowConsumer{reactor, stream, 1000, 1ms, {}}));
+        drain.back()->start();
+        drain.back()->arm();
+    }
+    ASSERT_TRUE(wait([&] {
+        return std::all_of(drain.begin(), drain.end(), [](const auto& c) { return c->got_end(); });
+    }));
+    for (const auto& consumer : drain) {
+        ASSERT_EQ(consumer->received.size(), kIdleMessages);
+    }
+}
+
 TEST_F(FlowControlTest, BidirectionalSlowConsumersDoNotDeadlock) {
     ConnectionOptions options;
     options.stream_window = kInitialWindow;
     options.connection_window = kInitialWindow;
     options.stream_high_water = 16 * 1024;
     options.stream_low_water = 4 * 1024;
-    options.connection_high_water = 32 * 1024;
-    options.connection_low_water = 8 * 1024;
     options.max_frame_payload = 2048;
     options.send_high_water = 32 * 1024;
     options.send_low_water = 8 * 1024;
@@ -502,8 +563,6 @@ TEST_F(FlowControlTest, RandomizedStress) {
         options.connection_window = static_cast<std::uint32_t>(pick(kInitialWindow, 1024 * 1024));
         options.stream_high_water = pick(4 * 1024, 128 * 1024);
         options.stream_low_water = options.stream_high_water / 4;
-        options.connection_high_water = pick(64 * 1024, 512 * 1024);
-        options.connection_low_water = options.connection_high_water / 4;
         options.send_high_water = pick(8 * 1024, 256 * 1024);
         options.send_low_water = options.send_high_water / 4;
 
@@ -650,9 +709,11 @@ TEST_F(FlowControlTest, ExceedingTheStreamWindowIsAProtocolError) {
 }
 
 TEST_F(FlowControlTest, ExceedingTheConnectionWindowIsAProtocolError) {
+    // Connection credit is returned as frames are accepted, so the only overrun a receiver can
+    // prove is one that exceeds the window before any credit could have been granted: here a
+    // single frame larger than the initial connection window.
     ConnectionOptions options;
     options.connection_window = kInitialWindow;
-    options.connection_high_water = 4 * 1024;
     std::shared_ptr<Stream> held;
     server_streams = [&](const std::shared_ptr<Stream>& stream) { held = stream; };
     start_server(options);
@@ -660,11 +721,9 @@ TEST_F(FlowControlTest, ExceedingTheConnectionWindowIsAProtocolError) {
     std::vector<std::byte> bytes;
     FrameHeader header;
     header.stream_id = 1;
-    const std::vector<std::byte> payload(1000, std::byte{0x22});
-    for (int i = 0; i < 80; ++i) {
-        header.correlation_id = static_cast<std::uint64_t>(i + 1);
-        append(bytes, header, payload);
-    }
+    header.correlation_id = 1;
+    const std::vector<std::byte> payload(kInitialWindow + 1024, std::byte{0x22});
+    append(bytes, header, payload);
     const std::string detail = expect_protocol_error(raw, std::move(bytes));
     EXPECT_NE(detail.find("connection flow-control window"), std::string::npos) << detail;
 }

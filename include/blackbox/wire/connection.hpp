@@ -27,19 +27,25 @@
 //     messages queue in the stream's inbox (a ring buffer) and are taken with receive();
 //     on_readable fires when the inbox goes from empty to non-empty. When the inbox reaches
 //     stream_high_water bytes, the receiver stops returning credit for that stream; it
-//     resumes once the inbox drains to stream_low_water. The same hysteresis applies to the
-//     sum of all inboxes (connection_high_water / connection_low_water). A fast producer
-//     therefore stalls automatically behind a slow consumer, and inbox memory stays bounded
-//     by roughly high water + window. With on_message set (push mode), each message is
+//     resumes once the inbox drains to stream_low_water. A fast producer therefore stalls
+//     automatically behind a slow consumer, and a stream's inbox memory stays bounded by
+//     roughly stream_high_water + stream_window. Connection-level credit is returned as soon
+//     as a frame is accepted, so idle streams never hold back other streams; the connection
+//     window bounds only bytes in flight. With on_message set (push mode), each message is
 //     consumed as soon as the handler returns.
 //   - Producer side: writable() is false once a stream's queued bytes reach
 //     send_high_water; on_writable fires when they fall back to send_low_water. send()
 //     rejects a message that would grow a non-empty queue beyond send_buffer_limit.
 //
 // Graceful draining
-//   drain(timeout): stop opening streams, refuse new peer streams, let active streams
-//   finish, flush all writes, send FIN, then close once the peer's FIN arrives. If that
-//   does not complete within `timeout`, the connection is force-closed with timed_out.
+//   drain(timeout): send GOAWAY naming the last peer stream processed, stop opening streams,
+//   drop frames for any newer peer stream (the GOAWAY already told the peer it was not
+//   processed), let active streams finish, flush all writes, send FIN, then close once the
+//   peer's FIN arrives. If that does not complete within `timeout`, the connection is
+//   force-closed with timed_out. Nothing is written after FIN.
+//   On receiving GOAWAY, a connection stops opening streams, fails its own streams above the
+//   named ID with NetErrc::going_away (they were never processed: safe to retry elsewhere),
+//   and drains itself, bounded by the peer's drain timeout.
 //
 // Protocol violations (malformed frames, frames on streams the peer never opened or after
 // its end_of_stream, broken fragment sequences, window overruns) close the connection with
@@ -123,11 +129,11 @@ struct ConnectionOptions {
     std::uint32_t stream_window{256 * 1024};
     std::uint32_t connection_window{1024 * 1024};
 
-    // Consumer backpressure watermarks, in credit bytes of queued inbox messages.
+    // Consumer backpressure watermarks, in credit bytes of queued inbox messages, per stream.
+    // Inbox memory is bounded by about max_concurrent_streams x (stream_high_water +
+    // stream_window); the connection window only bounds bytes in flight.
     std::size_t stream_high_water{256 * 1024};
     std::size_t stream_low_water{64 * 1024};
-    std::size_t connection_high_water{1024 * 1024};
-    std::size_t connection_low_water{256 * 1024};
 
     // Producer backpressure, in queued payload bytes per stream.
     std::size_t send_high_water{1024 * 1024};
@@ -143,7 +149,9 @@ struct ConnectionStats {
     std::uint64_t streams_opened{0};          ///< Locally initiated.
     std::uint64_t streams_accepted{0};        ///< Peer initiated and accepted.
     std::uint64_t streams_refused{0};         ///< Peer initiated and refused.
-    std::uint64_t frames_dropped{0};          ///< Late frames for streams that finished or were refused.
+    std::uint64_t frames_dropped{0};          ///< Frames for finished, refused or post-GOAWAY streams.
+    std::uint64_t goaways_sent{0};
+    std::uint64_t goaways_received{0};
     std::uint64_t heartbeats_received{0};
     std::uint64_t credit_frames_sent{0};
     std::uint64_t credit_frames_received{0};
@@ -312,6 +320,10 @@ public:
     [[nodiscard]] const ConnectionStats& stats() const noexcept { return stats_; }
     /// Why the connection closed (e.g. the frame error that caused a protocol_error).
     [[nodiscard]] const std::string& close_detail() const noexcept { return close_detail_; }
+    /// The last stream ID named in the peer's GOAWAY, once one has arrived.
+    [[nodiscard]] std::optional<std::uint32_t> peer_goaway_last_stream() const noexcept {
+        return peer_goaway_last_stream_;
+    }
     [[nodiscard]] std::error_code close_reason() const noexcept { return close_reason_; }
 
 private:
@@ -348,6 +360,10 @@ private:
     void on_peer_eof();
     void handle_frame(Frame frame);
     void handle_credit(const FrameHeader& header);
+    void handle_goaway(const FrameHeader& header);
+    void send_goaway();
+    /// Removes a stream that will never complete and reports `reason` to its close handler.
+    void abandon_stream(const std::shared_ptr<Stream>& stream, std::error_code reason);
     // By value: callers may pass the map entry itself, which finishing a stream erases.
     void receive_fragment(std::shared_ptr<Stream> stream, Frame frame, std::size_t cost);
     void deliver(std::shared_ptr<Stream> stream, Message message, std::size_t cost);
@@ -377,6 +393,7 @@ private:
     std::size_t peer_streams_open_{0};
     std::uint64_t next_local_stream_id_;
     std::uint32_t last_peer_stream_id_{0};
+    std::optional<std::uint32_t> peer_goaway_last_stream_;
     std::uint64_t next_correlation_id_{1};
 
     // Sending state.
@@ -391,8 +408,7 @@ private:
     // Receiving state.
     std::uint64_t receive_window_{kInitialWindow};
     std::uint64_t unreturned_credit_{0};
-    bool credit_paused_{false};
-    std::size_t inbox_bytes_{0};
+    std::size_t inbox_bytes_{0};  ///< Sum of the streams' inboxes (statistics only).
 
     std::map<std::uint64_t, PendingPing> pings_;
     std::optional<TimerId> drain_timer_;

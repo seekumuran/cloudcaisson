@@ -42,6 +42,7 @@ enum class NetErrc {
     not_connected,
     protocol_error,  ///< The peer violated the CloudCaisson-RPC protocol.
     connection_closed,
+    going_away,  ///< The peer is draining and did not process this stream: safe to retry elsewhere.
 };
 
 [[nodiscard]] const std::error_category& net_category() noexcept;
