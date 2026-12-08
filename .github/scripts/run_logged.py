@@ -20,6 +20,7 @@ CHUNK_CHARS = 3500
 MAX_ANNOTATIONS = 9  # GitHub keeps 10 error annotations per step; one is the exit status.
 CONTEXT_AFTER = 6
 MAX_LINE = 400
+SANITIZER_MAX = 60  # lines kept from one sanitizer report (up to its SUMMARY line)
 
 DIAGNOSTIC = re.compile(r"^(?P<loc>[^\s:][^:]*:\d+(?::\d+)?): (?:fatal )?(?P<kind>error|warning): ")
 CONTEXT = re.compile(r": In (?:member )?function |: In instantiation of |: In lambda function|: required from ")
@@ -35,6 +36,7 @@ TEST_EVENT = re.compile(
     r"(CMake Error|\[  FAILED  \]|\*\*\*Failed|\(Failed\)|\(Timeout\)|Failure$|Expected|Which is|Value of|"
     r"Actual:|ERROR: (Address|Thread|Undefined|Leak)Sanitizer|WARNING: ThreadSanitizer|runtime error:|"
     r"Traceback|AssertionError|Error:|undefined reference|ld(\.lld)?: error|SUMMARY:)")
+SANITIZER_REPORT = re.compile(r"(ERROR|WARNING): (Address|Thread|Leak)Sanitizer")
 ROOT_PREFIX = re.compile(r"^(?:/home/runner/work|/Users/runner/work|[A-Za-z]:[\\/]a)[\\/][^\\/]+[\\/][^\\/]+[\\/]")
 
 
@@ -89,7 +91,12 @@ def test_report(lines):
             run = next((j for j in range(i, max(-1, i - 40), -1) if "[ RUN      ]" in lines[j]), None)
             if run is not None:
                 keep.add(run)
-            keep.update(range(i, min(len(lines), i + CONTEXT_AFTER + 1)))
+            end = i + CONTEXT_AFTER
+            if SANITIZER_REPORT.search(line):
+                # Keep the whole report: the frames that name our code sit below the runtime's.
+                end = next((j for j in range(i, min(len(lines), i + SANITIZER_MAX))
+                            if lines[j].startswith("SUMMARY:")), i + SANITIZER_MAX)
+            keep.update(range(i, min(len(lines), end + 1)))
     return [shorten(lines[i]) for i in sorted(keep) if not COMMAND.search(lines[i])]
 
 
