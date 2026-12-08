@@ -7,6 +7,7 @@
 
 #include <random>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace blackbox::storage::sql {

@@ -1,11 +1,13 @@
 #include "blackbox/storage/sql/types.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cmath>
 #include <limits>
 #include <string>
 #include <system_error>
+#include <type_traits>
 
 namespace blackbox::storage::sql {
 namespace {

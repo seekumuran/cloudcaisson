@@ -50,8 +50,14 @@ venv/
 *.pfx
 id_rsa*
 id_ed25519*
-secrets.*
-credentials.*
+# Anchored to the repo root (or to secret-shaped suffixes) so they never swallow source files
+# such as src/policy/credentials.cpp.
+/secrets.*
+/credentials.*
+*.secrets.json
+*.credentials.json
+credentials.json
+service-account*.json
 
 # --- Editors and OS ---------------------------------------------------------------------------
 .vs/

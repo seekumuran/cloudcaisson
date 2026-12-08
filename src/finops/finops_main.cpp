@@ -20,6 +20,7 @@
 #include "blackbox/runtime/thread_pool.hpp"
 #include "blackbox/runtime/transformer.hpp"
 
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>

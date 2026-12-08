@@ -1,5 +1,6 @@
 #include "blackbox/hitl/ed25519.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace blackbox::hitl {

@@ -4,6 +4,8 @@
 #include "text.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <utility>
 
 namespace blackbox::nl2sql {
 

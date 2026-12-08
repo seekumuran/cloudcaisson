@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Verified dependency tarballs (see cmake/BlackboxDependencies.cmake); cached across runs.
+  BLACKBOX_DEPS_CACHE: ${{ github.workspace }}/.deps-cache
+  CTEST_OUTPUT_ON_FAILURE: "1"
+  LLVM_MINGW_VERSION: "20261117"
+  LLVM_VERSION: "21"
+  GCC_VERSION: "14"
+
+jobs:
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows / llvm-mingw / asan+ubsan
+            os: windows-latest
+            toolchain: llvm-mingw
+            preset: dev
+            build_dir: build
+            ctest_args: ""
+          - name: linux / clang / asan+ubsan
+            os: ubuntu-24.04
+            toolchain: clang
+            preset: dev
+            build_dir: build
+            ctest_args: ""
+          - name: linux / gcc / asan+ubsan
+            os: ubuntu-24.04
+            toolchain: gcc
+            preset: dev
+            build_dir: build
+            ctest_args: ""
+          - name: linux / clang / tsan
+            os: ubuntu-24.04
+            toolchain: clang
+            preset: tsan
+            build_dir: build-tsan
+            # Every C++ suite (concurrency modules included); the Python suites only drive
+            # single-threaded probes and are covered by the ASan jobs.
+            ctest_args: "-LE python"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache dependency archives
+        uses: actions/cache@v4
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/BlackboxDependencies.cmake') }}
+          restore-keys: deps-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # ---- Linux toolchains ---------------------------------------------------------------
+      - name: Allow sanitizer shadow mappings (Linux)
+        if: runner.os == 'Linux'
+        # 6.x kernels on the runners default to 32 bits of mmap entropy, which collides with
+        # the fixed shadow layout of TSan (and ASan on older runtimes).
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Clang (Linux)
+        if: runner.os == 'Linux' && matrix.toolchain == 'clang'
+        run: |
+          wget -qO llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash llvm.sh "${LLVM_VERSION}"
+          echo "CC=clang-${LLVM_VERSION}" >> "$GITHUB_ENV"
+          echo "CXX=clang++-${LLVM_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Select GCC (Linux)
+        if: runner.os == 'Linux' && matrix.toolchain == 'gcc'
+        run: |
+          sudo apt-get install -y "g++-${GCC_VERSION}"
+          echo "CC=gcc-${GCC_VERSION}" >> "$GITHUB_ENV"
+          echo "CXX=g++-${GCC_VERSION}" >> "$GITHUB_ENV"
+
+      # ---- Windows toolchain --------------------------------------------------------------
+      - name: Install LLVM-MinGW and Ninja (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-x86_64"
+          $url  = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\llvm-mingw.zip"
+          Expand-Archive "$env:RUNNER_TEMP\llvm-mingw.zip" -DestinationPath "$env:RUNNER_TEMP"
+          # bin/ also holds the sanitizer runtime DLLs the instrumented tests load.
+          "$env:RUNNER_TEMP\$name\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "CC=clang"  | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CXX=clang++" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          choco install ninja --no-progress -y
+
+      # ---- Build and test (identical on every platform) -----------------------------------
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build ${{ matrix.build_dir }} -j 4
+
+      - name: Test
+        run: ctest --test-dir ${{ matrix.build_dir }} --output-on-failure -j 4 ${{ matrix.ctest_args }}

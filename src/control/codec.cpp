@@ -1,6 +1,7 @@
 #include "codec.hpp"
 
 #include <set>
+#include <utility>
 
 namespace blackbox::control::detail {
 

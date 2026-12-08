@@ -2,6 +2,8 @@
 
 #include "blackbox/storage/storage_error.hpp"
 
+#include <utility>
+
 namespace blackbox::storage::lsm {
 
 /// Forwards to the shared bytes, charging the file system's write budget.

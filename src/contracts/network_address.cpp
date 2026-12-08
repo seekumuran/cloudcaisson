@@ -5,6 +5,7 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <system_error>
 #include <vector>
 
 namespace blackbox::contracts {

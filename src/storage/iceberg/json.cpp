@@ -3,7 +3,9 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <set>
+#include <system_error>
 
 namespace blackbox::storage::iceberg::detail {
 

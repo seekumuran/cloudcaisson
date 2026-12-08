@@ -4,6 +4,7 @@
 
 #include "blackbox/saga/idempotency.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 

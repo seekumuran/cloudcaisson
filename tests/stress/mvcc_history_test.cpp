@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <barrier>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <random>

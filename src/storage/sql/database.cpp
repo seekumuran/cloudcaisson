@@ -8,7 +8,9 @@
 #include "codec.hpp"
 #include "execution.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <exception>
 #include <map>
 #include <mutex>
 #include <shared_mutex>

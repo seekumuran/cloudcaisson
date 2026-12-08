@@ -5,6 +5,7 @@
 #include "hitl_test_support.hpp"
 
 #include <gtest/gtest.h>
+#include <utility>
 
 namespace {
 
