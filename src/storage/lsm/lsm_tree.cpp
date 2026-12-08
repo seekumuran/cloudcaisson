@@ -745,6 +745,18 @@ std::optional<Compaction> LsmTree::Impl::pick_compaction() const {
             c.next.push_back(file);
         }
     }
+    // The merge consumes the whole of every next-level file, which can reach past the inputs'
+    // range; tombstones from that overhang must also be checked against deeper levels, or a
+    // dropped tombstone resurrects an older value below (found by the model test once GCC's
+    // argument evaluation order gave it a different workload).
+    for (const FilePtr& file : c.next) {
+        if (compare_user_keys(user_key_of(file->smallest), low) < 0) {
+            low.assign(user_key_of(file->smallest).begin(), user_key_of(file->smallest).end());
+        }
+        if (compare_user_keys(user_key_of(file->largest), high) > 0) {
+            high.assign(user_key_of(file->largest).begin(), user_key_of(file->largest).end());
+        }
+    }
     c.bottommost = true;
     for (std::size_t deeper = c.level + 2; deeper < v.levels.size() && c.bottommost; ++deeper) {
         for (const FilePtr& file : v.levels[deeper]) {
