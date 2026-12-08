@@ -1,0 +1,12 @@
+# ThreadSanitizer suppressions for the test suites (TSAN_OPTIONS in tests/CMakeLists.txt).
+#
+# Buffer-pool frame latches. TSan's lock-order checker keys mutexes by address, but a frame's
+# latch protects whichever page the frame holds at the moment. B+tree latch coupling always
+# latches a page before its right sibling (and only try-latches the other way), yet once frames
+# are recycled for other pages the same two latch addresses are seen in both orders - even in a
+# single-threaded test - and reported as a potential deadlock. Address order says nothing about
+# page order here. Deadlock freedom of the latch protocol is tested directly by the
+# buffer-pool stress tests and tests/stress/deadlock_test.cpp, which would hang (and hit their
+# timeouts) on a real cycle. Data races on these frames are still reported: this suppresses
+# only lock-order ("deadlock") reports whose stack goes through BufferPoolManager::fetch.
+deadlock:blackbox::storage::BufferPoolManager::fetch

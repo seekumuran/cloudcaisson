@@ -278,6 +278,10 @@ StreamingStats run_pipeline(const Model& model, std::uint32_t buffers, std::chro
 }
 
 TEST(RuntimeWeightStreamer, DoubleBufferingHidesIoBehindCompute) {
+#if defined(BLACKBOX_UNDER_TSAN)
+    GTEST_SKIP() << "asserts wall-clock overlap; ThreadSanitizer's slowdown makes that meaningless "
+                    "(the ASan jobs and the release benchmark cover it)";
+#endif
     const Model model(8, 32);
     // Reads take 20 ms, compute 35 ms: with overlap, only the first layer's read is exposed.
     const StreamingStats overlapped = run_pipeline(model, 2, 20ms, 35ms);
