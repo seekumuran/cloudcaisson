@@ -149,8 +149,8 @@ void print_table(const nse::Answer& a, std::ostream& out) {
     std::string line;
     std::string rule;
     for (std::size_t c = 0; c < a.columns.size(); ++c) {
-        line += (c ? "  " : "  ") + pad(a.columns[c], width[c], numeric[c]);
-        rule += (c ? "  " : "  ") + std::string(width[c], '-');
+        line += "  " + pad(a.columns[c], width[c], numeric[c]);
+        rule += "  " + std::string(width[c], '-');
     }
     out << line << '\n' << rule << '\n';
     for (const auto& row : a.rows) {
@@ -202,9 +202,9 @@ int cmd_reset(const NseArgs& a, const Streams& streams) {
     options.state_dir = state_dir(a);
     options.secret = secret;
     options.as_of_ms = clock ? (*clock)()
-                             : static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                             : std::chrono::duration_cast<std::chrono::milliseconds>(
                                                              std::chrono::system_clock::now().time_since_epoch())
-                                                             .count());
+                                                             .count();
     std::vector<nse::DemoUser> users;
     if (const auto error = nse::reset_state(options, users)) {
         streams.err << "blackbox nse reset: " << *error << '\n';

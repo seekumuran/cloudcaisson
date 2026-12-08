@@ -580,9 +580,9 @@ std::unique_ptr<Platform> Platform::open(const std::filesystem::path& state_dir,
     auto impl = std::make_unique<Impl>();
     impl->dir = state_dir;
     impl->clock = clock ? std::move(clock) : Clock([] {
-        return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
                                              std::chrono::system_clock::now().time_since_epoch())
-                                             .count());
+                                             .count();
     });
     auto secrets = load_secrets(state_dir, error);
     if (!secrets) {
