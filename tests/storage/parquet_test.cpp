@@ -127,7 +127,7 @@ TEST(ParquetThrift, RoundTripsLongFormsAndSkipsUnknownFields) {
     EXPECT_EQ(tail, "tail");
 
     for (std::size_t len = 0; len < buffer.size(); ++len) {
-        detail::CompactReader cut(std::span(buffer).first(len));
+        detail::CompactReader cut{std::span(buffer).first(len)};
         cut.skip(detail::CType::structure);
         EXPECT_FALSE(cut.ok()) << len;
     }

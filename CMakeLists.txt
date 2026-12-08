@@ -5,6 +5,12 @@ project(cloudcaisson
   DESCRIPTION "CloudCaisson: governed enterprise AI and data platform"
   LANGUAGES CXX)
 
+# 64-bit only: file offsets, log indexes and tensor sizes are std::uint64_t and are used as
+# std::size_t without narrowing checks (they are the same width on every supported target).
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "CloudCaisson requires a 64-bit target (CMAKE_SIZEOF_VOID_P is ${CMAKE_SIZEOF_VOID_P})")
+endif()
+
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
   message(FATAL_ERROR "In-source builds are not allowed. Use: cmake -S . -B build")
 endif()

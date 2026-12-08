@@ -52,7 +52,9 @@ std::vector<std::uint64_t> all_keys(BPlusTree& tree) {
 std::size_t live_pages(const MemoryPageStore& store, PageId up_to) {
     std::size_t count = 0;
     for (PageId p = 0; p < up_to; ++p) {
-        count += store.contains(p) ? 1 : 0;
+        if (store.contains(p)) {
+            ++count;
+        }
     }
     return count;
 }

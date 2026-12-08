@@ -199,7 +199,10 @@ TEST(FinOpsScope, PoolSynchronizationCpuIsAttributedToo) {
     const std::uint64_t process_used = process_cpu_ns() - process_before;
     ASSERT_TRUE(record.has_value());
     EXPECT_LE(record->self[Metric::cpu_ns], process_used);
-    EXPECT_GE(record->self[Metric::cpu_ns] * 100, process_used * 90)
+    // Process CPU also counts the runtime's own threads (sanitizer, allocator), which nobody
+    // can attribute: 98 % locally, 89 % on a busy sanitized CI runner. Without the pool's
+    // wait/wake attribution it was 66 %, which this floor still catches.
+    EXPECT_GE(record->self[Metric::cpu_ns] * 100, process_used * 80)
         << "attributed " << record->self[Metric::cpu_ns] << " of " << process_used << " ns";
 }
 

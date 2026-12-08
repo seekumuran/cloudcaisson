@@ -140,7 +140,7 @@ std::span<const std::byte> TensorDescriptor::outer_slice(std::uint64_t first, st
         throw SafetensorsError(SafetensorsErrc::partial_byte,
                                "tensor '" + std::string(name) + "' outer slice does not start and end on byte boundaries");
     }
-    return bytes.subspan(static_cast<std::size_t>(begin_bits / 8), static_cast<std::size_t>(count_bits / 8));
+    return bytes.subspan(begin_bits / 8, count_bits / 8);
 }
 
 std::optional<SafetensorsErrc> TensorDescriptor::typed_problem(DType want, std::size_t alignment) const noexcept {
@@ -724,8 +724,7 @@ private:
             d.data_begin = p.offsets->first;
             d.data_end = p.offsets->second;
             d.file_offset = data_offset + d.data_begin;
-            d.bytes = view_.data_.subspan(static_cast<std::size_t>(d.data_begin),
-                                          static_cast<std::size_t>(d.data_end - d.data_begin));
+            d.bytes = view_.data_.subspan(d.data_begin, d.data_end - d.data_begin);
             view_.tensors_.push_back(std::move(d));
         }
         view_.by_name_.resize(view_.tensors_.size());
@@ -796,8 +795,7 @@ SafetensorsFile SafetensorsFile::open(const std::filesystem::path& path, const P
 }
 
 void SafetensorsFile::prefetch(const TensorDescriptor& tensor) const noexcept {
-    mapping_.advise(MappedFile::Advice::will_need, static_cast<std::size_t>(tensor.file_offset),
-                    static_cast<std::size_t>(tensor.nbytes()));
+    mapping_.advise(MappedFile::Advice::will_need, tensor.file_offset, tensor.nbytes());
 }
 
 }  // namespace blackbox::runtime

@@ -8,6 +8,7 @@
 //   chat    <tok.bbtok> <spec.json> <out>                    spec: {"messages":[...],"tools":[...]|null,
 //                                                                   "add_bos":b,"add_generation_prompt":b}
 //   rewrite <tok.bbtok> <out.bbtok>                          Tokenizer::to_bytes()
+//   unicode-version                                          prints the tables' Unicode version
 //
 // Each output line is either the result or "ERR <message>". Exit 0 unless usage is wrong or a
 // file cannot be read/written.
@@ -93,6 +94,10 @@ Role parse_role(const std::string& r) {
 }
 
 int run(const std::vector<std::string>& a) {
+    if (a.size() == 1 && a[0] == "unicode-version") {
+        std::cout << unicode_version() << '\n';
+        return 0;
+    }
     if (a.size() == 5 && a[0] == "encode") {
         const Tokenizer tok = Tokenizer::load(a[1]);
         const SpecialMode mode = a[2] == "allow" ? SpecialMode::allow

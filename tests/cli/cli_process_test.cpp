@@ -52,7 +52,7 @@ protected:
         command = "\"" + command + "\"";
         const int status = std::system(command.c_str());
 #else
-        const int raw = std::system(command.c_str());
+        int raw = std::system(command.c_str());  // not const: macOS W* macros cast &raw to int*
         const int status = WIFEXITED(raw) ? WEXITSTATUS(raw) : -1;
 #endif
         return ProcessResult{status, slurp(out_file), slurp(err_file)};

@@ -147,11 +147,11 @@ std::variant<std::vector<Token>, ConditionError> lex(std::string_view text) {
                     break;
                 case '<':
                     token.kind = two('=') ? Tok::le : Tok::lt;
-                    i += two('=') ? 2 : 1;
+                    i += two('=') ? std::size_t{2} : std::size_t{1};
                     break;
                 case '>':
                     token.kind = two('=') ? Tok::ge : Tok::gt;
-                    i += two('=') ? 2 : 1;
+                    i += two('=') ? std::size_t{2} : std::size_t{1};
                     break;
                 case '&':
                     if (!two('&')) {

@@ -111,6 +111,33 @@ TEST(ChaosSim, SplitBrainElectionsStaySafe) {
     EXPECT_GT(r.stats.snapshots_sent + r.stats.compactions, 0u);
 }
 
+// Raft thesis §9.6: a follower cut off from a healthy majority times out again and again. Without
+// Pre-Vote each timeout bumps its term, so when the partition heals its inflated term deposes the
+// leader for nothing. With Pre-Vote it cannot even start an election (the majority still hears
+// from its leader), its term stays put, and the leader survives the heal.
+std::string isolated_follower_plan(bool pre_vote) {
+    return std::string(R"({"seed": 5, "nodes": 5, "ticks": 600, "pre_vote": )") + (pre_vote ? "true" : "false") +
+           R"(, "faults": [
+        {"at": 100, "kind": "partition_leader", "minority": 4},
+        {"at": 500, "kind": "heal"}
+    ]})";
+}
+
+TEST(ChaosSim, PreVoteKeepsAHealedMinorityFromDeposingTheLeader) {
+    const ChaosResult with = run_chaos(parse(isolated_follower_plan(true)));
+    ASSERT_TRUE(with.ok()) << summary_of(with);
+    EXPECT_TRUE(with.stats.settled);
+    EXPECT_GT(with.stats.messages_blocked, 0u) << "the follower must really have been cut off";
+    EXPECT_EQ(with.stats.leader_stepdowns, 0u) << "the healed follower deposed the leader";
+    EXPECT_EQ(with.stats.leaders_elected, 1u) << "one leader for the whole run";
+
+    // Control: the same run without Pre-Vote shows the disruption Pre-Vote prevents.
+    const ChaosResult without = run_chaos(parse(isolated_follower_plan(false)));
+    ASSERT_TRUE(without.ok()) << summary_of(without);
+    EXPECT_GE(without.stats.leader_stepdowns, 1u) << "expected the inflated term to depose the leader";
+    EXPECT_GE(without.stats.leaders_elected, 2u);
+}
+
 TEST(ChaosSim, SamePlanSameTraceByteForByte) {
     const ChaosPlan plan = parse(kSplitBrain);
     const ChaosResult a = run_chaos(plan);

@@ -22,7 +22,9 @@ namespace {
 
 std::vector<std::byte> b(std::string_view text) {
     std::vector<std::byte> out(text.size());
-    std::memcpy(out.data(), text.data(), text.size());
+    if (!text.empty()) {  // memcpy with the null data() of an empty vector is UB
+        std::memcpy(out.data(), text.data(), text.size());
+    }
     return out;
 }
 
@@ -97,7 +99,11 @@ void verify(LsmTree& db, const std::map<std::string, std::string>& model, std::u
 }
 
 std::string value_for(std::mt19937_64& rng, std::uint64_t key) {
-    return "v" + std::to_string(key) + ":" + std::string(rng() % 120, static_cast<char>('a' + rng() % 26));
+    // Sequenced explicitly: function arguments are evaluated in an unspecified order (GCC goes
+    // right to left, Clang left to right), which made the workload differ by compiler.
+    const auto fill = static_cast<char>('a' + rng() % 26);
+    const std::size_t length = rng() % 120;
+    return "v" + std::to_string(key) + ":" + std::string(length, fill);
 }
 
 TEST(LsmTree, PutGetEraseOverwrite) {
@@ -244,7 +250,9 @@ TEST(LsmTree, ObsoleteFilesAreDeleted) {
     ASSERT_FALSE(fs.list(names));
     std::size_t tables = 0;
     for (const auto& name : names) {
-        tables += name.ends_with(".sst") ? 1 : 0;
+        if (name.ends_with(".sst")) {
+            ++tables;
+        }
     }
     EXPECT_EQ(tables, live_tables);
     EXPECT_GT(stats.compactions, 0u);

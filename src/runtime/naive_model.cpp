@@ -78,7 +78,7 @@ std::uint64_t NaiveSequentialModel::kv_bytes() const noexcept {
 
 std::vector<float> NaiveSequentialModel::decode(const TensorDescriptor& d, std::uint64_t first, std::uint64_t count) {
     const std::uint64_t width = d.dtype == DType::F32 ? 4 : 2;
-    std::vector<char> raw(static_cast<std::size_t>(count * width));
+    std::vector<char> raw(count * width);
     file_.seekg(static_cast<std::streamoff>(d.file_offset + first * width));
     file_.read(raw.data(), static_cast<std::streamsize>(raw.size()));
     if (!file_) {

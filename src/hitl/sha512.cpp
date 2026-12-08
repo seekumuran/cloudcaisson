@@ -154,7 +154,9 @@ void Sha512::update(std::span<const std::byte> data) noexcept {
     std::size_t i = 0;
     if (buffered_ > 0) {
         const std::size_t take = std::min(data.size(), buffer_.size() - buffered_);
-        std::memcpy(buffer_.data() + buffered_, data.data(), take);
+        if (take > 0) {  // data may be an empty span with a null data()
+            std::memcpy(buffer_.data() + buffered_, data.data(), take);
+        }
         buffered_ += take;
         i = take;
         if (buffered_ < buffer_.size()) {

@@ -108,6 +108,8 @@ const char* to_string(MessageType type) noexcept {
         case MessageType::append_entries_response: return "AppendEntriesResponse";
         case MessageType::install_snapshot: return "InstallSnapshot";
         case MessageType::install_snapshot_response: return "InstallSnapshotResponse";
+        case MessageType::pre_vote: return "PreVote";
+        case MessageType::pre_vote_response: return "PreVoteResponse";
     }
     return "Unknown";
 }
@@ -117,6 +119,7 @@ const char* to_string(Role role) noexcept {
         case Role::follower: return "follower";
         case Role::candidate: return "candidate";
         case Role::leader: return "leader";
+        case Role::pre_candidate: return "pre-candidate";
     }
     return "unknown";
 }
@@ -276,6 +279,37 @@ public:
         votes_.clear();
         progress_.clear();
         reset_election_timer();
+    }
+
+    /// Pre-Vote round (thesis §9.6): ask whether the voters would grant term_ + 1, without
+    /// touching term_ or vote_. A majority of grants starts the real election.
+    void become_pre_candidate() {
+        if (!is_voter(config_.id)) {
+            reset_election_timer();
+            return;
+        }
+        role_ = Role::pre_candidate;
+        leader_ = kNoNode;
+        votes_ = {config_.id};
+        progress_.clear();
+        reset_election_timer();
+        if (votes_.size() >= majority_) {
+            become_candidate();
+            return;
+        }
+        for (const NodeId peer : voters_) {
+            if (peer == config_.id) {
+                continue;
+            }
+            Message m;
+            m.type = MessageType::pre_vote;
+            m.from = config_.id;
+            m.to = peer;
+            m.term = term_ + 1;  // the term it would campaign in; send() would stamp term_
+            m.last_log_index = log_.last_index();
+            m.last_log_term = log_.last_term();
+            outbox_.push_back(std::move(m));
+        }
     }
 
     void become_candidate() {
@@ -563,6 +597,37 @@ public:
         send(std::move(r));
     }
 
+    /// Answers a Pre-Vote without changing term, vote or timers: granting is only a promise
+    /// that a real RequestVote for m.term could succeed.
+    void handle_pre_vote(const Message& m) {
+        const bool heard_from_leader =
+            role_ == Role::leader || (leader_ != kNoNode && election_elapsed_ < config_.election_ticks);
+        const bool grant = m.term > term_ && !heard_from_leader && log_up_to_date(m.last_log_term, m.last_log_index);
+        Message r;
+        r.type = MessageType::pre_vote_response;
+        r.from = config_.id;
+        r.to = m.from;
+        r.term = grant ? m.term : term_;
+        r.vote_granted = grant;
+        outbox_.push_back(std::move(r));
+    }
+
+    void handle_pre_vote_response(const Message& m) {
+        if (!m.vote_granted) {
+            if (m.term > term_) {
+                become_follower(m.term, kNoNode);  // the cluster has moved on to a newer term
+            }
+            return;
+        }
+        if (role_ != Role::pre_candidate || m.term != term_ + 1 || !is_voter(m.from)) {
+            return;  // stale: from an earlier round, or this node already moved on
+        }
+        votes_.insert(m.from);
+        if (votes_.size() >= majority_) {
+            become_candidate();
+        }
+    }
+
     void handle_vote_response(const Message& m) {
         if (role_ != Role::candidate || !m.vote_granted || !is_voter(m.from)) {
             return;
@@ -599,6 +664,15 @@ public:
     std::error_code step(const Message& m) {
         if (!well_formed(m)) {
             return ControlErrc::invalid_argument;
+        }
+        // Pre-Vote traffic carries a proposed term: it never moves this node's term by itself.
+        if (m.type == MessageType::pre_vote) {
+            handle_pre_vote(m);
+            return {};
+        }
+        if (m.type == MessageType::pre_vote_response) {
+            handle_pre_vote_response(m);
+            return {};
         }
         if (m.term > term_) {
             const bool in_lease = config_.leader_stickiness && leader_ != kNoNode &&
@@ -638,7 +712,7 @@ public:
                 if (role_ == Role::leader) {
                     return {};  // another leader in our term cannot exist; ignore
                 }
-                if (role_ == Role::candidate) {
+                if (role_ == Role::candidate || role_ == Role::pre_candidate) {
                     become_follower(term_, m.from);
                 }
                 return handle_append(m);
@@ -646,7 +720,7 @@ public:
                 if (role_ == Role::leader) {
                     return {};
                 }
-                if (role_ == Role::candidate) {
+                if (role_ == Role::candidate || role_ == Role::pre_candidate) {
                     become_follower(term_, m.from);
                 }
                 handle_install_snapshot(m);
@@ -661,6 +735,9 @@ public:
                     handle_snapshot_response(m);
                 }
                 return {};
+            case MessageType::pre_vote:
+            case MessageType::pre_vote_response:
+                return {};  // handled before the term checks above
         }
         return ControlErrc::invalid_argument;
     }
@@ -698,7 +775,11 @@ public:
             return;
         }
         if (++election_elapsed_ >= randomized_timeout_) {
-            become_candidate();
+            if (config_.pre_vote) {
+                become_pre_candidate();
+            } else {
+                become_candidate();
+            }
         }
     }
 };
@@ -801,10 +882,14 @@ std::error_code RaftNode::propose_membership(std::vector<Member> members, Index*
     const std::set<NodeId> current(s.voters_.begin(), s.voters_.end());
     std::size_t differences = 0;
     for (const NodeId id : next) {
-        differences += current.contains(id) ? 0 : 1;
+        if (!current.contains(id)) {
+            ++differences;
+        }
     }
     for (const NodeId id : current) {
-        differences += next.contains(id) ? 0 : 1;
+        if (!next.contains(id)) {
+            ++differences;
+        }
     }
     if (next.empty() || differences != 1) {
         return ControlErrc::invalid_argument;  // exactly one voter added or removed

@@ -543,7 +543,7 @@ TEST(SlottedPageModel, RandomOperationsMatchAReferenceMap) {
         std::size_t out_of_space = 0;
 
         for (int op = 0; op < 3000; ++op) {
-            const auto size = static_cast<std::size_t>(rng() % 4 == 0 ? rng() % 2000 : rng() % 120);
+            const std::size_t size = rng() % 4 == 0 ? rng() % 2000 : rng() % 120;
             const auto data = filled(size, static_cast<std::uint8_t>(rng()));
             const std::uint64_t kind = rng() % 10;
             if (kind < 5 || model.empty()) {

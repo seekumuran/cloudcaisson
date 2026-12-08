@@ -8,7 +8,7 @@ namespace blackbox::storage::lsm {
 namespace {
 
 std::size_t probes_for(int bits_per_key) noexcept {
-    const auto k = static_cast<long>(std::lround(bits_per_key * 0.69314718056));
+    const long k = std::lround(bits_per_key * 0.69314718056);
     return static_cast<std::size_t>(std::clamp(k, 1L, 30L));
 }
 
@@ -16,7 +16,8 @@ void probe(std::uint64_t hash, std::size_t bits, std::size_t probes, auto&& visi
     const std::uint64_t h1 = hash;
     const std::uint64_t h2 = (hash >> 33) | (hash << 31) | 1u;  // odd, so probes spread
     for (std::size_t j = 0; j < probes; ++j) {
-        visit(static_cast<std::size_t>((h1 + j * h2) % bits));
+        const std::size_t bit = (h1 + j * h2) % bits;  // < bits, which is a size_t
+        visit(bit);
     }
 }
 

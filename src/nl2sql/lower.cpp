@@ -231,7 +231,9 @@ private:
                     all = false;
                     break;
                 }
-                direct += options.front().second.empty() ? 1 : 0;
+                if (options.front().second.empty()) {
+                    ++direct;
+                }
             }
             if (all) {
                 fits.emplace_back(direct, table);

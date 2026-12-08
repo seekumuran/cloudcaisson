@@ -42,6 +42,7 @@ enum class NetErrc {
     not_connected,
     protocol_error,  ///< The peer violated the CloudCaisson-RPC protocol.
     connection_closed,
+    going_away,  ///< The peer is draining and did not process this stream: safe to retry elsewhere.
 };
 
 [[nodiscard]] const std::error_category& net_category() noexcept;
@@ -189,7 +190,9 @@ private:
 
     Reactor* reactor_;
     std::uintptr_t handle_;
-    int family_;
+    // Read only by the IOCP backend, whose AcceptEx needs a pre-created socket of the
+    // listener's address family; POSIX accept() creates the socket itself.
+    [[maybe_unused]] int family_;
     bool accept_pending_{false};
 };
 

@@ -10,7 +10,9 @@ include_guard(GLOBAL)
 include(FetchContent)
 
 if(NOT DEFINED BLACKBOX_DEPS_CACHE AND DEFINED ENV{BLACKBOX_DEPS_CACHE})
-  set(BLACKBOX_DEPS_CACHE "$ENV{BLACKBOX_DEPS_CACHE}")
+  # Windows hands over backslash paths (D:\a\...); the value is joined with '/' and passed to
+  # FetchContent as a URL, so normalise it to CMake's forward-slash form.
+  file(TO_CMAKE_PATH "$ENV{BLACKBOX_DEPS_CACHE}" BLACKBOX_DEPS_CACHE)
 endif()
 set(BLACKBOX_DEPS_CACHE "${BLACKBOX_DEPS_CACHE}" CACHE PATH
     "Directory caching verified dependency archives (empty: download into the build tree)")

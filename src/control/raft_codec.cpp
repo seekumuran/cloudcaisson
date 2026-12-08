@@ -43,7 +43,7 @@ std::error_code decode_message(std::span<const std::byte> bytes, Message& out) {
         return ControlErrc::invalid_argument;
     }
     const std::uint8_t type = r.u8();
-    if (type > static_cast<std::uint8_t>(MessageType::install_snapshot_response)) {
+    if (type > static_cast<std::uint8_t>(MessageType::pre_vote_response)) {
         return ControlErrc::invalid_argument;
     }
     m.type = static_cast<MessageType>(type);

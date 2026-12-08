@@ -282,7 +282,9 @@ TEST_F(Bridge, ControlTokensInDataOrUserTextCannotSteerTheAgent) {
     // Count control tokens in the context: they are exactly the template's own.
     std::size_t tool_calls = 0;
     for (const std::uint32_t id : session->context()) {
-        tool_calls += id == tok.special_id("<|tool_call|>") ? 1 : 0;
+        if (id == tok.special_id("<|tool_call|>")) {
+            ++tool_calls;
+        }
     }
     EXPECT_EQ(tool_calls, 1u);
     EXPECT_EQ(count("purchase_orders"), 1);
@@ -353,7 +355,9 @@ TEST_F(Bridge, OffGrammarControlTokensNeverPersistInTheContext) {
     auto count_forged = [&] {
         std::size_t n = 0;
         for (const std::uint32_t id : session->context()) {
-            n += std::count(std::begin(forged_ids), std::end(forged_ids), id) > 0 ? 1 : 0;
+            if (std::count(std::begin(forged_ids), std::end(forged_ids), id) > 0) {
+                ++n;
+            }
         }
         return n;
     };
@@ -419,7 +423,9 @@ TEST_F(Bridge, EveryMediationIsInATamperEvidentChain) {
     // Every tool.invoke decision also reached bb-policy's own audit log.
     std::size_t tool_decisions = 0;
     for (const auto& a : audit.records()) {
-        tool_decisions += a.action == "tool.invoke" ? 1 : 0;
+        if (a.action == "tool.invoke") {
+            ++tool_decisions;
+        }
     }
     EXPECT_EQ(tool_decisions, 4u);  // b: agent + user; c: agent + user (a never reached policy)
     bridge->log().mutate_for_test([](std::vector<MediationRecord>& r) { r[1].amount = "0.01"; });

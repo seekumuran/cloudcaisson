@@ -1,17 +1,24 @@
 include(GoogleTest)
 
-# LeakSanitizer is unavailable on Windows; requesting it there aborts every test.
+# LeakSanitizer is unavailable on Windows and on Apple platforms (Apple clang's ASan runtime has
+# no LSan on arm64); requesting it there aborts every instrumented process at startup.
 set(_bb_asan_options "strict_string_checks=1:check_initialization_order=1:detect_stack_use_after_return=1")
-if(NOT WIN32)
+if(NOT WIN32 AND NOT APPLE)
   string(PREPEND _bb_asan_options "detect_leaks=1:")
 endif()
 set(BLACKBOX_TEST_ENVIRONMENT
   "ASAN_OPTIONS=${_bb_asan_options}"
   "UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1"
   # Only read by TSan builds (tsan preset): fail on the first race and keep the lock-order
-  # (potential deadlock) checker on, with both stacks for every report.
+  # (potential deadlock) checker on, with both stacks for every report. gtest binaries also
+  # carry these settings (and the suppressions) built in: support/tsan_defaults.cpp.
   "TSAN_OPTIONS=halt_on_error=1:detect_deadlocks=1:second_deadlock_stack=1")
 unset(_bb_asan_options)
+
+# Tests that assert wall-clock throughput skip themselves under ThreadSanitizer's slowdown.
+if(BLACKBOX_ENABLE_TSAN)
+  add_compile_definitions(BLACKBOX_UNDER_TSAN=1)
+endif()
 
 # blackbox_add_test(<name> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>] [SERIAL])
 #
@@ -28,13 +35,19 @@ function(blackbox_add_test name)
     message(FATAL_ERROR "blackbox_add_test(${name}): SOURCES is required")
   endif()
   add_executable(${name} ${ARG_SOURCES})
+  if(BLACKBOX_ENABLE_TSAN)
+    target_sources(${name} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/support/tsan_defaults.cpp")
+  endif()
   target_link_libraries(${name} PRIVATE
     blackbox::blackbox
     blackbox::warnings
     GTest::gtest_main
     GTest::gmock
     ${ARG_LIBS})
-  set(_bb_properties ENVIRONMENT "${BLACKBOX_TEST_ENVIRONMENT}")
+  # ENVIRONMENT takes a list; escape its separators so the whole list stays one property value
+  # (unescaped, gtest_discover_tests would read the second variable as a property name).
+  string(REPLACE ";" "\;" _bb_environment "${BLACKBOX_TEST_ENVIRONMENT}")
+  set(_bb_properties ENVIRONMENT "${_bb_environment}")
   if(ARG_TIMEOUT)
     list(APPEND _bb_properties TIMEOUT ${ARG_TIMEOUT})
   endif()
@@ -241,13 +254,17 @@ add_executable(blackbox_agent_probe agent/agent_probe_main.cpp)
 target_link_libraries(blackbox_agent_probe PRIVATE blackbox::agent blackbox::warnings)
 
 # Allocation accounting needs a replaced global operator new, so it gets its own executable: the
-# memory manager must not touch the heap after construction.
-blackbox_add_test(blackbox_runtime_alloc_test
-  SOURCES
-    runtime/runtime_zero_alloc_test.cpp
-  LIBS
-    blackbox::runtime
-  TIMEOUT 120)
+# memory manager must not touch the heap after construction. ThreadSanitizer links its own
+# strong definitions of every global operator new/delete (libclang_rt.tsan_cxx), so a second
+# replacement is a duplicate-symbol link error there; the ASan jobs run this test.
+if(NOT BLACKBOX_ENABLE_TSAN)
+  blackbox_add_test(blackbox_runtime_alloc_test
+    SOURCES
+      runtime/runtime_zero_alloc_test.cpp
+    LIBS
+      blackbox::runtime
+    TIMEOUT 120)
+endif()
 
 blackbox_add_test(blackbox_wire_test
   SOURCES

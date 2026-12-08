@@ -152,7 +152,7 @@ private:
                     progress_location_ = Location{id, slot};
                     progress_ = static_cast<std::uint64_t>(record.value);
                 } else {
-                    accounts_[static_cast<std::size_t>(record.id - bank::account_id(thread_, 0))] = Location{id, slot};
+                    accounts_[record.id - bank::account_id(thread_, 0)] = Location{id, slot};
                 }
             }
         }

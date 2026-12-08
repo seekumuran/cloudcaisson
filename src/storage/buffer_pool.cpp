@@ -24,6 +24,20 @@ struct Frame {
     std::error_code load_error;  // guarded by latch
 };
 
+/// Latches a frame just taken from the free list or the replacer, with the pool mutex held.
+/// Only pinned frames are ever latched and this one is unpinned, so nobody holds or waits on
+/// the latch and try_lock succeeds (std::shared_mutex::try_lock may fail spuriously, hence the
+/// fallback). The non-blocking form matters for lock-order analysis: latch holders take the
+/// pool mutex (unpin, fetching the next page of a scan), and a blocking pool mutex -> latch
+/// acquisition here is the reverse edge ThreadSanitizer reports as lock-order-inversion.
+namespace {
+void latch_unpinned(Frame& frame) {
+    if (!frame.latch.try_lock()) {
+        frame.latch.lock();
+    }
+}
+}  // namespace
+
 }  // namespace detail
 
 using detail::Frame;
@@ -197,7 +211,7 @@ std::error_code BufferPoolManager::fetch(PageId id, Mode mode, Frame*& out) {
         return ec;
     }
     Frame& frame = *frames_[frame_id];
-    frame.latch.lock();  // unpinned, so uncontended
+    detail::latch_unpinned(frame);
     frame.load_error.clear();
     frame.page_id.store(id, std::memory_order_relaxed);
     frame.dirty.store(false, std::memory_order_relaxed);
@@ -296,7 +310,7 @@ std::error_code BufferPoolManager::new_page(PageId& id, WritePageGuard& guard) {
         return ec;
     }
     Frame& frame = *frames_[frame_id];
-    frame.latch.lock();  // unpinned, so uncontended
+    detail::latch_unpinned(frame);
     frame.load_error.clear();
     frame.data.fill(std::byte{0});
     frame.page_id.store(page, std::memory_order_relaxed);

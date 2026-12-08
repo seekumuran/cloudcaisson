@@ -38,6 +38,8 @@ namespace blackbox::agent {
 enum class ArgType : std::uint8_t { string, integer, boolean, array, object };
 enum class StringFormat : std::uint8_t { none, decimal, currency };
 
+struct ArgProperty;
+
 struct ArgSchema {
     ArgType type{ArgType::object};
     std::string description;
@@ -53,9 +55,16 @@ struct ArgSchema {
     std::shared_ptr<const ArgSchema> items;
     std::uint64_t min_items{0};
     std::uint64_t max_items{0};
-    // object (properties keep declaration order)
-    std::vector<std::pair<std::string, ArgSchema>> properties;
+    // object (properties keep declaration order). A named struct rather than
+    // std::pair<std::string, ArgSchema>: libstdc++'s pair checks its members' default
+    // constructibility when instantiated, which recurses into this incomplete type.
+    std::vector<ArgProperty> properties;
     std::vector<std::string> required;
+};
+
+struct ArgProperty {
+    std::string name;
+    ArgSchema schema;
 };
 
 /// Parses a schema document; the error names the offending path.

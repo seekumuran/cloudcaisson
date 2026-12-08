@@ -365,7 +365,6 @@ TEST(CdcParquet, DecodeRejectsForeignFiles) {
     EXPECT_EQ(cdc_parquet_file_name(1234), "cdc-00000000000000001234.parquet");
 }
 
-#if defined(_WIN32)
 TEST(CdcParquet, DirectoryFilesRecoverTheResumePosition) {
     const auto dir = std::filesystem::temp_directory_path() /
                      ("bb-cdc-parquet-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -421,7 +420,6 @@ TEST(CdcParquet, DirectoryFilesRecoverTheResumePosition) {
     EXPECT_GE(files, 2u);
     EXPECT_EQ(decoded, reference(*db.log));
 }
-#endif
 
 }  // namespace
 }  // namespace blackbox::storage::parquet

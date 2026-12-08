@@ -543,7 +543,7 @@ ParseResult parse(std::string_view text) {
             ++i;
         } else if (c == '\r' || c == '\n') {
             end_row();
-            i += (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ? 2 : 1;
+            i += (c == '\r' && i + 1 < text.size() && text[i + 1] == '\n') ? std::size_t{2} : std::size_t{1};
             ++line;
         } else if (c == '"') {
             result.error = "a quote inside an unquoted field";

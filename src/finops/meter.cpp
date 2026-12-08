@@ -325,13 +325,11 @@ std::optional<TransactionRecord> TransactionScope::finish() {
         return std::nullopt;
     }
     std::shared_ptr<detail::Transaction> tx = std::move(tx_);
-    // Charge this thread's CPU up to now, then hand the thread back to the previous transaction.
-    if (t_state.current == tx.get()) {
-        switch_to(previous_);
-    } else {
-        // Out-of-order destruction: charge what the current transaction used and restore.
-        switch_to(previous_);
-    }
+    // Charge this thread's CPU up to now to whichever transaction is current, then hand the
+    // thread back to the previous one. That is right both in order (current is this one) and
+    // after out-of-order destruction (current is a scope still open), which the header forbids
+    // but which must not lose CPU time.
+    switch_to(previous_);
     tx->closed.store(true, std::memory_order_release);
     TransactionRecord record = tx->record(tx->load_self());
     record.wall_ns = monotonic_ns() - tx->start_ns;

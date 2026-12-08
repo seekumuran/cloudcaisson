@@ -9,12 +9,14 @@
 // name, before the commit that makes it reachable. Writes are durable when they return.
 //
 // MemoryObjectStore is portable and can fail writes after a budget runs out, so tests can
-// crash at an exact point. DirectoryObjectStore (Win32) maps locations under a root prefix to
-// files under a directory:
-//   * write() goes to a temp file, flushes it (FlushFileBuffers), then renames it over the
-//     target with MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH);
-//   * put_if_absent() does the same without REPLACE_EXISTING, so the rename fails if the
-//     target exists — atomically, against other processes too.
+// crash at an exact point. DirectoryObjectStore (Win32 and POSIX) maps locations under a root
+// prefix to files under a directory:
+//   * write() goes to a temp file, flushes it (FlushFileBuffers; fsync or F_FULLFSYNC), then
+//     moves it over the target (MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH); rename() plus an
+//     fsync of the directory);
+//   * put_if_absent() does the same but refuses an existing target (MoveFileEx without
+//     REPLACE_EXISTING; link()), so it fails if the target exists — atomically, against other
+//     processes too.
 
 #include "blackbox/storage/storage_error.hpp"
 
@@ -75,7 +77,6 @@ private:
     std::atomic<std::uint64_t> writes_{0};
 };
 
-#if defined(_WIN32)
 class DirectoryObjectStore final : public ObjectStore {
 public:
     /// Locations must start with `root_location` (for example "C:/lake" or "s3://bucket/lake");
@@ -97,6 +98,5 @@ private:
     std::filesystem::path root_directory_;
     std::atomic<std::uint64_t> temp_counter_{0};
 };
-#endif
 
 }  // namespace blackbox::storage::iceberg

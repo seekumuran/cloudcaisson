@@ -239,7 +239,9 @@ bool PagedKvCache::check_invariants() const noexcept {
         if (counted[b] != refs_[b]) {
             return false;
         }
-        referenced += refs_[b] != 0 ? 1 : 0;
+        if (refs_[b] != 0) {
+            ++referenced;
+        }
     }
     if (referenced + free_count_ != config_.num_blocks) {
         return false;

@@ -151,7 +151,7 @@ struct TensorDescriptor {
         if (bytes.empty()) {
             return {};
         }
-        return {static_cast<const T*>(static_cast<const void*>(bytes.data())), static_cast<std::size_t>(numel())};
+        return {static_cast<const T*>(static_cast<const void*>(bytes.data())), numel()};
     }
 
     /// Like as<T>() but returns nullopt instead of throwing.
@@ -164,8 +164,7 @@ struct TensorDescriptor {
         if (bytes.empty()) {
             return std::span<const T>{};
         }
-        return std::span<const T>{static_cast<const T*>(static_cast<const void*>(bytes.data())),
-                                  static_cast<std::size_t>(numel())};
+        return std::span<const T>{static_cast<const T*>(static_cast<const void*>(bytes.data())), numel()};
     }
 
     /// One element, decoded from little-endian with no alignment requirement and on any host.

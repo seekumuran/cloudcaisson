@@ -210,7 +210,7 @@ void WeightStreamer::loader() noexcept {
         const std::uint64_t sequence = next_load_++;
         slot.state = SlotState::loading;
         slot.sequence = sequence;
-        const Layer& layer = layers_[static_cast<std::size_t>(sequence % layers_.size())];
+        const Layer& layer = layers_[sequence % layers_.size()];
         lock.unlock();
 
         const auto start = Clock::now();
@@ -294,7 +294,7 @@ std::error_code WeightStreamer::next(LayerLease& out) noexcept {
         const PlannedTensor& t = layer.tensors[i];
         StreamedTensor& view = slot.views[i];
         view.source = t.source;
-        view.bytes = {slot.host + t.slot_offset, static_cast<std::size_t>(t.source->nbytes())};
+        view.bytes = {slot.host + t.slot_offset, t.source->nbytes()};
         view.device = config_.device != nullptr ? slot.device + t.slot_offset : DevicePtr{};
     }
     if (stats_.layers_consumed == 0) {

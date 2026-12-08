@@ -50,7 +50,9 @@ std::vector<std::byte> checkpoint_record(const SagaMap& sagas, const SagaHistori
     std::uint32_t kept = 0;
     if (histories != nullptr) {
         for (const auto& [id, events] : *histories) {
-            kept += sagas.contains(id) ? 1 : 0;
+            if (sagas.contains(id)) {
+                ++kept;
+            }
         }
     }
     w.u32(kept);

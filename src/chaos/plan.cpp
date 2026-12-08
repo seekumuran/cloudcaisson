@@ -335,8 +335,8 @@ std::error_code parse_plan(std::string_view json, ChaosPlan& out, std::string& e
     ChaosPlan plan;
     const bool ok = [&] {
         if (!p.only(root, "plan",
-                    {"seed", "nodes", "ticks", "settle_ticks", "election_ticks", "heartbeat_ticks", "compact_every",
-                     "restart_delay", "network", "disk", "sagas", "faults", "bugs"})) {
+                    {"seed", "nodes", "ticks", "settle_ticks", "election_ticks", "heartbeat_ticks", "pre_vote",
+                     "compact_every", "restart_delay", "network", "disk", "sagas", "faults", "bugs"})) {
             return false;
         }
         std::uint32_t election = 10;
@@ -347,7 +347,8 @@ std::error_code parse_plan(std::string_view json, ChaosPlan& out, std::string& e
             !p.unsigned_field(root, "election_ticks", "plan", election, 1000) ||
             !p.unsigned_field(root, "heartbeat_ticks", "plan", heartbeat, 1000) ||
             !p.unsigned_field(root, "compact_every", "plan", plan.compact_every, 1'000'000) ||
-            !p.unsigned_field(root, "restart_delay", "plan", plan.restart_delay, 100'000)) {
+            !p.unsigned_field(root, "restart_delay", "plan", plan.restart_delay, 100'000) ||
+            !p.bool_field(root, "pre_vote", "plan", plan.pre_vote)) {
             return false;
         }
         plan.election_ticks = static_cast<int>(election);

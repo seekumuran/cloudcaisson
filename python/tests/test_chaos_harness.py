@@ -125,11 +125,12 @@ class StormTest(unittest.TestCase):
 
 class FenceTest(unittest.TestCase):
     def test_late_forward_after_its_revoke_is_refused(self):
-        # Storm seed 6: a debit request is still in flight when its step gives up and is
-        # compensated; the revoke commits first, then the late debit commits. The bank's fence
-        # must refuse it (without the fence: conservation + saga_atomicity violations).
-        v = judge(RUNNER, generate(6, "storm", nodes=5, ticks=1500, sagas=15))
-        _assert_clean(self, v, "storm seed 6")
+        # Storm seed 134 (seed 6 before Raft gained Pre-Vote): a debit request is still in flight
+        # when its step gives up and is compensated; the revoke commits first, then the late debit
+        # commits. The bank's fence must refuse it (without the fence: conservation +
+        # saga_atomicity violations).
+        v = judge(RUNNER, generate(134, "storm", nodes=5, ticks=1500, sagas=15))
+        _assert_clean(self, v, "storm seed 134")
         self.assertGreaterEqual(v.result.stats["late_forwards_fenced"], 1)
         self.assertTrue(v.result.of("fenced"))
 

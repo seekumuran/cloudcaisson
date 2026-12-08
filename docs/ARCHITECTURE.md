@@ -257,10 +257,25 @@ Headers: `net.hpp` and `connection.hpp`.
 | Platform | Backend | Status |
 |----------|---------|--------|
 | Windows  | I/O completion ports (AcceptEx, ConnectEx, WSARecv, WSASend). Each operation receives exactly one completion packet; synchronous failures are posted to the port, so there is a single completion path. | Implemented, tested |
-| Linux    | epoll, emulating the same proactor interface on top of readiness events | **Not implemented.** There was no Linux toolchain to verify it. CMake builds framing only (`BLACKBOX_WIRE_HAS_REACTOR=OFF`) and skips the network tests. |
+| Linux    | epoll (`net_posix.cpp`), level-triggered, emulating the same proactor interface on top of readiness events | Implemented; tested in CI under ASan/UBSan and TSan |
+| macOS / BSD | kqueue (`net_posix.cpp`), same design | Implemented; tested in CI (macOS) under ASan/UBSan |
+
+How the POSIX backend keeps the proactor contract:
+
+- Each operation first tries its non-blocking call (`recv`, `sendmsg` with
+  `MSG_NOSIGNAL` or `SO_NOSIGPIPE`, `accept4`/`accept`, `connect`); only on
+  `EAGAIN` does it park in its socket's read or write slot and arm the poller.
+  Either way the user handler is queued and runs from `run_once()`, never
+  inline, and exactly once.
+- A socket is registered with the poller only while it has a parked operation,
+  so a hung-up socket with nothing pending cannot spin the level-triggered loop.
+- `close()` completes parked operations with `operation_aborted`, like
+  `closesocket()` under IOCP. An accepted descriptor is owned by the pending
+  completion until a `TcpSocket` takes it, so a reactor destroyed in between
+  does not leak it. A self-pipe wakes `post()`/`stop()`.
 
 `connection.cpp` is portable. A new backend only has to implement `Reactor`,
-`TcpSocket` and `TcpListener`, in the way `net_iocp.cpp` does.
+`TcpSocket` and `TcpListener`, in the way `net_iocp.cpp` and `net_posix.cpp` do.
 
 **Transport seam.** `Connection` runs over the abstract `Transport` interface:
 async read, gather write, half-close and close. `TcpSocket` implements it, and
@@ -297,10 +312,11 @@ TLS itself is **not integrated**; see "External dependencies" below.
 - **Zero copy.** Inbound payloads are slices of the socket read buffer, from
   socket to handler.
 - **Refusals.** A peer stream is refused with a `response|error|end_of_stream`
-  frame when the connection is draining, has no `on_stream` handler, or already
-  has `max_concurrent_streams` peer streams open.
-- **Late frames.** Frames for streams that already finished or were refused are
-  dropped and counted in the stats.
+  frame when the connection has no `on_stream` handler or already has
+  `max_concurrent_streams` peer streams open.
+- **Late frames.** Frames for streams that already finished or were refused,
+  and for peer streams newer than this side's GOAWAY, are dropped and counted
+  in the stats (their connection credit is still returned).
 - **Protocol errors.** These close the connection with `protocol_error` and a
   `close_detail()`. They include malformed frames, frames on stream IDs the
   receiver never opened, and frames that arrive after the sender's
@@ -310,12 +326,23 @@ TLS itself is **not integrated**; see "External dependencies" below.
 
 **Graceful draining.** `Connection::drain(timeout)` runs these steps:
 
-1. Stop opening streams and refuse new peer streams.
-2. Let active streams finish and flush all writes.
-3. Send FIN and close when the peer's FIN arrives.
+1. Send a GOAWAY control frame (flag bit 6, `0x40`, on stream 0) whose
+   `correlation_id` is the last peer stream ID this side processed, with an
+   optional reason (at most 1 KiB). Stop opening streams.
+2. Drop frames for any peer stream newer than that ID: the GOAWAY already tells
+   the peer they were not processed, so no refusal round trip is spent.
+3. Let active streams finish and flush all writes.
+4. Send FIN and close when the peer's FIN arrives. Nothing is written after FIN
+   (credit grants and pongs included), so a frame that races the FIN can no
+   longer make the connection close with a write error.
 
-A peer that reads FIN with no active streams closes its side the same way.
+The peer, on GOAWAY, stops opening streams, fails its own streams above the
+named ID with `NetErrc::going_away` (never processed: safe to retry on another
+connection), sends its own GOAWAY and drains; the draining side's timeout bounds
+both. A peer that reads FIN with no active streams closes its side the same way.
 After `timeout` the connection is force-closed with `timed_out`.
+GOAWAY uses the former reserved flag bit 6, so peers built before it reject it
+as a protocol error; both ends must run the same bb-wire version.
 `Server::drain` stops accepting, drains every connection, and reports no error
 or `timed_out`.
 
@@ -377,10 +404,16 @@ ring-buffer watermarks.
   queue in a per-stream `RingBuffer` and are read with `receive()`;
   `on_readable` fires on the empty-to-non-empty transition.
   - Credit for a stream stops when its inbox reaches `stream_high_water` and
-    resumes at `stream_low_water`. The total of all inboxes has the same
-    hysteresis (`connection_high_water` / `connection_low_water`).
+    resumes at `stream_low_water`.
+  - Connection credit is returned as soon as a frame is accepted (into an
+    inbox, a reassembly buffer, or dropped), never held back for buffered data.
+    The connection window therefore bounds only bytes in flight, and an idle
+    stream can never starve the others (the approach HTTP/2 implementations
+    such as gRPC take).
   - A fast producer therefore stalls behind a slow consumer automatically.
-    Inbox memory stays bounded by about high water plus one window, which the
+    Each stream's inbox stays bounded by about `stream_high_water` plus one
+    stream window, so a connection buffers at most about
+    `max_concurrent_streams × (stream_high_water + stream_window)`, which the
     stress tests assert.
   - Fragments of a message that is still being reassembled do not count toward
     the watermarks, so a large message can always complete.
@@ -389,51 +422,27 @@ ring-buffer watermarks.
   bytes reach `send_high_water`. `on_writable` fires when they drain to
   `send_low_water`. `send()` rejects a message that would grow a non-empty
   queue beyond `send_buffer_limit`.
-### Known limitations (investigated, not yet fixed)
+### Fixed defects (formerly known limitations)
 
-Both limitations were reproduced on 2026-12-01 over loopback with default
-options. The reproduction tests were temporary and removed afterwards.
+Both were reproduced on 2026-12-01 over loopback with default options and are
+now covered by regression tests in `tests/wire/`.
 
-**1. Cross-stream stall through connection credit.**
-
-- **Mechanism.** Connection credit is withheld while the *total* of all
-  pull-mode inboxes is at or above `connection_high_water` (1 MiB).
-- **Per-stream bound.** A stream whose reader never calls `receive()` holds at
-  most about `stream_high_water` + `stream_window`, which measured 443 KB.
-- **What was measured:**
-  - Two idle streams (886 KB) did not stall anything.
-  - Three idle streams (1.33 MB) paused connection credit.
-  - A healthy push-mode stream then stopped at 687 of 1,000 messages. Its own
-    stream window still had 201 KB of credit, but the connection window was 0.
-  - It resumed as soon as the idle inboxes were read.
-- **Fix options:**
-  - a) Return connection credit when a frame is accepted into a stream's
-    buffer, so memory is bounded per stream (roughly max concurrent streams ×
-    (stream_high_water + stream_window)). This is how HTTP/2 implementations
-    such as gRPC avoid cross-stream blocking.
-  - b) Exclude from the connection watermark the bytes of streams that are
-    already paused, since their own windows already bound them.
-  - c) Keep the current behaviour but validate the options, e.g. warn when
-    `connection_high_water` is less than
-    `max_concurrent_streams × (stream_high_water + stream_window)`.
-
-**2. No drain notification, and a FIN race.**
-
-- **Current behaviour.** A draining peer signals only by refusing new streams
-  (with a text payload) and then sending FIN. Peers cannot tell "draining,
-  retry elsewhere" from other refusals, and they spend a round trip on every
-  refused stream.
-- **Defect.** If a new peer stream arrives *after* the drain's FIN has been
-  sent, the refusal is written to a socket whose send side is already shut down.
-  The connection then closes with an error (`WSAESHUTDOWN`, "write failed")
-  instead of gracefully.
-- **Fix options:**
-  - a) After FIN, drop frames for new streams instead of refusing them. This is
-    a small local fix.
-  - b) Add a GOAWAY control frame carrying the last peer stream ID that will be
-    processed. This is a protocol addition using reserved flag bit 6. Peers
-    stop opening streams, and know that streams above that ID were not processed
-    and are safe to retry.
+1. **Cross-stream stall through connection credit.** Connection credit used to
+   be withheld while the total of all pull-mode inboxes was at or above a
+   connection watermark (1 MiB); three idle streams (1.33 MB) stopped a healthy
+   push-mode stream at 687 of 1,000 messages. Fixed with option (a): connection
+   credit is returned when a frame is accepted into a stream's buffer, and the
+   connection watermarks were removed. Regression:
+   `FlowControlTest.IdleStreamsDoNotStallAHealthyPushStream` (four idle streams
+   holding more than 1.2 MB; the push stream must deliver all 1,000 messages —
+   the old code stalled at 0).
+2. **No drain notification, and a FIN race.** A draining peer signalled only by
+   refusing new streams, and a new stream arriving after the drain's FIN made
+   the refusal write to a shut-down socket (`WSAESHUTDOWN`, "write failed").
+   Fixed with option (b), the GOAWAY frame described under *Graceful draining*,
+   plus never writing after FIN. Regressions:
+   `ConnectionTest.StreamArrivingAfterDrainFinIsDroppedAndCloseStaysGraceful`
+   and the GOAWAY assertions in `ConnectionTest.GracefulDrainLetsActiveStreamsFinish`.
 
 ## bb-storage
 
@@ -480,13 +489,24 @@ starts at byte N × 8192, and a `PageId` is that physical page number.
   Caller buffers can have any alignment. Misaligned buffers are copied through
   an aligned `PageBuffer`, and `stats().bounced_ios` counts those copies. The
   file is opened with no sharing, so a second open fails with `file_locked`.
+  On Linux, `O_DIRECT` is used when `statx(STATX_DIOALIGN)` (or, on older
+  kernels, a real 8 KiB aligned probe read) shows the file system accepts 8 KiB
+  transfers from 4 KiB-aligned buffers; on macOS, `F_NOCACHE`, which has no
+  alignment rule. Exclusivity on POSIX is `flock(LOCK_EX | LOCK_NB)`, which is
+  per open file description, so a second open fails even in the same process.
 - **Threads.** Page reads and writes run in parallel. Allocation, freeing and
   `sync()` share one mutex.
-- **Platforms.** Only a Win32 `BlockFile` backend exists so far (see
-  `src/storage/block_file.hpp`). As with the bb-wire reactor, no POSIX backend
-  was written because there was no Linux toolchain to verify it. On other
-  platforms, CMake builds only the page and fault-injection parts and skips the
-  DiskManager tests (`BLACKBOX_STORAGE_HAS_DISK_MANAGER=OFF`).
+- **Platforms.** `BlockFile` (`src/storage/block_file.hpp`) has two backends:
+  `block_file_win32.cpp` and `block_file_posix.cpp` (`pread`/`pwrite`).
+  `sync()` is `FlushFileBuffers` on Windows, `fdatasync` on Linux (it flushes
+  the file size and all metadata needed to read the data back) and
+  `F_FULLFSYNC` on macOS, where plain `fsync` does not flush the drive's write
+  cache (falling back to `fsync` on file systems that refuse it).
+  `FileLogStorage`, the LSM `DirectoryFileSystem`, CDC Parquet files and
+  `DirectoryObjectStore` build on it everywhere. `DirectoryObjectStore`
+  publishes with `MoveFileEx` on Windows and with `rename()` (replace) or
+  `link()` (put-if-absent: atomic, fails with `EEXIST`) plus a directory fsync
+  on POSIX.
 
 ### Torn-write fault injection
 
@@ -572,7 +592,7 @@ bytes (`kMaxTuplePayload`).
   `DiskManager` implements it. So does `MemoryPageStore`, an in-memory store
   with fault hooks that builds on every platform. Because the pool and its
   stress tests need only `MemoryPageStore`, they build under the `tsan` preset
-  on Linux, even though `DiskManager` is Windows-only.
+  without touching the disk.
 - **Access through guards.** `fetch_read` returns a `ReadPageGuard`, which pins
   the page and holds the frame's `std::shared_mutex` in shared mode.
   `fetch_write` and `new_page` return a `WritePageGuard`, which holds it
@@ -1327,6 +1347,17 @@ I/O, starts no threads and reads no clock.
     timeout steps down and stops accepting proposals.
   - Leader stickiness (thesis §4.2.3): followers that heard from a leader
     within the base election timeout ignore RequestVote.
+  - Pre-Vote (thesis §9.6, `RaftConfig::pre_vote`, on by default): when its
+    election timeout fires, a node becomes a *pre-candidate* and sends
+    `PreVote` for `term + 1` without changing its own term or vote. A voter
+    grants it only if that term is newer than its own, the candidate's log is
+    up to date, and it has not heard from a leader within the base election
+    timeout (leaders never grant). Granting changes nothing on the voter. Only
+    a majority of grants starts the real election; a rejection that carries a
+    newer term makes the pre-candidate a follower in that term. A node cut off
+    from a healthy majority therefore keeps its term while partitioned and
+    cannot depose the leader when it rejoins. `campaign()` (an explicit request)
+    skips Pre-Vote.
 - **Testing** (`tests/control/`). `raft_sim.hpp` hosts real `RaftNode`s
   exactly as a production host would. It persists each `Ready` to a
   per-node disk and runs them over a network that drops (15%), duplicates
@@ -1435,11 +1466,9 @@ I/O, starts no threads and reads no clock.
       that bug.
 - **Limitations.**
   - No joint consensus (single-server changes only) and no learner role.
-  - No PreVote: a node rejoining with an inflated term forces one election.
   - No ReadIndex or lease reads, and no leadership transfer.
   - A snapshot travels in one message, so it is bounded by bb-wire's 16 MiB
     `max_message_bytes`.
-  - RaftServer needs the reactor backend (Windows/IOCP for now).
   - Connections are plain TCP; the `TransportUpgrade` hook is the place for
     TLS.
 
@@ -1483,7 +1512,14 @@ messages and events.
   - Each node's `Telemetry` is gossiped with a version number, and only a
     newer version replaces an older one. It carries CPU in basis points, RAM
     and VRAM used/total, GPU count, and the sample time.
-  - `SystemTelemetrySampler` (Win32) measures:
+  - `SystemTelemetrySampler` on Linux reads `/proc/stat` (CPU deltas; idle
+    plus iowait counts as idle, guest time is already inside user time),
+    `/proc/meminfo` (`MemTotal - MemAvailable` as used) and, when the NVIDIA
+    driver is installed, NVML loaded with `dlopen` at run time (no link
+    dependency; zero GPUs otherwise). On macOS it reads Mach host statistics
+    (CPU ticks; active + wired + compressed pages as used) and `hw.memsize`;
+    Apple GPUs use unified memory, so no VRAM is reported.
+  - `SystemTelemetrySampler` on Windows measures:
     - CPU from `GetSystemTimes` deltas;
     - RAM from `GlobalMemoryStatusEx`;
     - VRAM totals from DXGI adapter descriptions (software adapters
@@ -2971,9 +3007,17 @@ CLI: `python -m chaos gen|run|sweep|shrink|points`.
   acknowledgements could also leave a committed entry without a majority.
 - **Saga replay (fixed).** The fail points of the process fired inside
   `verify_replay`'s sandbox engine.
-- **Not fixed (availability, not safety).** There is no Pre-Vote. After a
-  heal, a minority that kept campaigning has a high term and deposes a
-  healthy leader.
+- **Raft availability (fixed).** Without Pre-Vote, a follower cut off from a
+  healthy majority kept campaigning, and after the heal its inflated term
+  deposed the leader for nothing. Pre-Vote (see bb-control) fixes it. The
+  scenario `ChaosSim.PreVoteKeepsAHealedMinorityFromDeposingTheLeader` isolates
+  one follower for 400 ticks with `partition_leader` (`minority: 4`): with
+  Pre-Vote the run has one leader and no step-down; the same plan with
+  `"pre_vote": false` (kept as the control) shows the deposition. The chaos
+  plan's `pre_vote` key and the `leader_stepdowns` statistic were added for it.
+  The bug-detection seeds in `python/tests/test_chaos_bugs.py` were re-found
+  with Pre-Vote on, since calmer elections changed which schedules expose each
+  injected host bug.
 
 ### Tests
 

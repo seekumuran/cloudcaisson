@@ -228,7 +228,9 @@ TEST_F(LedgerTest, AnyFlippedBitIsDetected) {
         std::unique_ptr<AuditLedger> l;
         const std::error_code ec = open_copy(bytes, l);
         ++trials;
-        detected += ec ? 1 : 0;
+        if (ec) {
+            ++detected;
+        }
         EXPECT_TRUE(ec) << "flip at byte " << at << " went unnoticed";
     }
     EXPECT_EQ(detected, trials);

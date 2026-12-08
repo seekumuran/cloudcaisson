@@ -92,7 +92,9 @@ Inbound AdapterGateway::ingest(const InboundMessage& m) {
     ++stats_.messages;
     stats_.events += out.events.size();
     stats_.rejected_records += out.rejected;
-    stats_.failed_messages += out.ok() ? 0 : 1;
+    if (!(out.ok())) {
+        ++stats_.failed_messages;
+    }
     const auto index = static_cast<std::size_t>(m.format);
     if (index < kPayloadFormats) {
         ++stats_.by_format[index];

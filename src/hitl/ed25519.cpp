@@ -306,7 +306,7 @@ Bytes32 reduce(const std::array<std::uint8_t, 64>& x) noexcept {
     std::array<std::uint32_t, 33> r{};  // remainder < L < 2^253, so 33 bytes hold 2r + 1
     for (int bit = 511; bit >= 0; --bit) {
         // r = 2r + bit
-        std::uint32_t in = (x[static_cast<std::size_t>(bit / 8)] >> static_cast<unsigned>(bit % 8)) & 1u;
+        std::uint32_t in = (std::uint32_t{x[static_cast<std::size_t>(bit / 8)]} >> static_cast<unsigned>(bit % 8)) & 1u;
         for (std::size_t i = 0; i < 33; ++i) {
             const std::uint32_t v = (r[i] << 1) | in;
             in = (v >> 8) & 1u;

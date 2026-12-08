@@ -233,7 +233,7 @@ std::optional<std::vector<Value>> decode_row(std::string_view bytes, std::size_t
             case kString:
             case kBlob: {
                 std::string_view payload;
-                const auto size = static_cast<std::size_t>(in.le(4));
+                const std::size_t size = in.le(4);
                 if (!in.take(size, payload)) {
                     break;
                 }

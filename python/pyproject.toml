@@ -1,0 +1,47 @@
+# CloudCaisson Python packages:
+#   bb_lm  - tokenizer (stdlib only) plus the PyTorch model and pretraining pipeline
+#   chaos  - plan generation, independent checkers and shrinking around the bb-chaos simulator
+#   pov    - the proof-of-value benchmark orchestrator (make pov-benchmark)
+#
+# The core packages need only the standard library. Extras pin exact versions so a fresh
+# environment reproduces the one the test suite was verified with:
+#   pip install -e "python[train]"   # bb_lm.model / bb_lm.train (PyTorch, NumPy)
+#   pip install -e "python[test]"    # pytest runner for python/tests (unittest also works)
+
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloudcaisson"
+version = "0.1.0"
+description = "CloudCaisson Python tooling: bb_lm tokenizer and model, chaos harness, PoV benchmark"
+license = "Apache-2.0"  # full text and NOTICE at the repository root
+requires-python = ">=3.10"
+authors = [{ name = "CloudCaisson authors" }]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: OS Independent",
+]
+dependencies = []
+
+[project.optional-dependencies]
+train = [
+  "torch==2.14.1",
+  "numpy==2.2.6",
+]
+test = [
+  "pytest==8.3.5",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["bb_lm*", "chaos*", "pov*"]
+exclude = ["tests*", "tools*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The suites are unittest-based and expect PYTHONPATH=python (CTest sets it the same way).
+pythonpath = ["."]

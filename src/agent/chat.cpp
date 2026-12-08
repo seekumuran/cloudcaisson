@@ -251,7 +251,7 @@ std::vector<std::uint32_t> ChatTemplate::encode_chat(std::span<const ChatMessage
 AssistantParse ChatTemplate::parse_assistant(std::span<const std::uint32_t> ids, bool require_end) const {
     AssistantParse out;
     std::vector<std::uint32_t> content, name, args;
-    enum class State { text, name, args } state = State::text;
+    enum class State { text, tool_name, tool_args } state = State::text;
     const auto fail = [&](std::string message) {
         out.content = tok_.decode_text(content);
         out.error = std::move(message);
@@ -263,7 +263,7 @@ AssistantParse ChatTemplate::parse_assistant(std::span<const std::uint32_t> ids,
             return fail("token id " + std::to_string(id) + " at " + std::to_string(pos) + " outside the vocabulary");
         }
         if (!tok_.is_special(id)) {
-            (state == State::text ? content : state == State::name ? name : args).push_back(id);
+            (state == State::text ? content : state == State::tool_name ? name : args).push_back(id);
             continue;
         }
         if (id == end_of_turn_ || id == eos_) {
@@ -275,12 +275,12 @@ AssistantParse ChatTemplate::parse_assistant(std::span<const std::uint32_t> ids,
             break;
         }
         if (id == tool_call_ && state == State::text) {
-            state = State::name;
+            state = State::tool_name;
             name.clear();
             args.clear();
-        } else if (id == tool_sep_ && state == State::name) {
-            state = State::args;
-        } else if (id == tool_call_end_ && state == State::args) {
+        } else if (id == tool_sep_ && state == State::tool_name) {
+            state = State::tool_args;
+        } else if (id == tool_call_end_ && state == State::tool_args) {
             const std::string raw_name = tok_.decode(name);
             const std::string raw_args = tok_.decode(args);
             std::u32string check;

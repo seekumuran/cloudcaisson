@@ -9,7 +9,7 @@
 //   ------  ----  --------------  ------------------------------------------------------
 //        0     2  magic           0x42 0x58 ("BX")
 //        2     1  version         kProtocolVersion (1)
-//        3     1  flags           FrameFlag bits; bits 6-7 are reserved and must be 0
+//        3     1  flags           FrameFlag bits; bit 7 is reserved and must be 0
 //        4     4  stream_id       0 is the connection stream (heartbeats only)
 //        8     8  correlation_id  matches responses to requests
 //       16     4  payload_length  number of payload bytes after the header
@@ -24,6 +24,10 @@
 //     stream. It excludes `end_of_stream` (which goes on the final fragment) and `heartbeat`.
 //   - `credit` frames grant flow-control credit: no other flag, no payload, the increment
 //     (1..kMaxWindow bytes) in correlation_id, stream_id 0 for the connection window.
+//   - `goaway` frames announce that the sender is draining: no other flag, stream_id 0,
+//     correlation_id = the highest peer-initiated stream ID the sender has processed or will
+//     process (0..2^32-1), optional UTF-8 reason text as the payload. Peer streams above
+//     that ID were not processed and are safe to retry elsewhere.
 //   - Decoders reject payload lengths above their configured limit as soon as the header
 //     arrives, before buffering any payload.
 
@@ -66,9 +70,14 @@ enum class FrameFlag : std::uint8_t {
     heartbeat = 0x08,      ///< Connection liveness ping (or pong with `response`).
     more = 0x10,           ///< Fragment: the message continues in the next frame of this stream.
     credit = 0x20,         ///< Flow-control credit grant (increment in correlation_id).
+    goaway = 0x40,         ///< Draining: last processed peer stream ID in correlation_id.
 };
 
-inline constexpr std::uint8_t kReservedFlagMask = 0xC0;
+inline constexpr std::uint8_t kReservedFlagMask = 0x80;
+/// Largest stream ID a GOAWAY frame may name (stream IDs are 32-bit).
+inline constexpr std::uint64_t kMaxGoawayStreamId = 0xFFFF'FFFFu;
+/// Largest GOAWAY reason, in bytes.
+inline constexpr std::uint32_t kMaxGoawayReasonBytes = 1024;
 
 class FrameFlags {
 public:
@@ -122,6 +131,7 @@ enum class WireError : std::uint8_t {
     checksum_mismatch,
     buffer_too_small,
     invalid_credit,
+    invalid_goaway,
 };
 
 /// Stable identifier, e.g. "checksum-mismatch".

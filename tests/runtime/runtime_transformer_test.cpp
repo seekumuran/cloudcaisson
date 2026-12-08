@@ -89,7 +89,7 @@ TEST_P(TransformerTest, MatchesTheNaiveSequentialModelTokenByToken) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Dtypes, TransformerTest, ::testing::Values(DType::F32, DType::BF16, DType::F16),
-                         [](const auto& info) { return std::string(dtype_name(info.param)); });
+                         [](const auto& param_info) { return std::string(dtype_name(param_info.param)); });
 
 // ------------------------------------------------------------------------------------ engine
 

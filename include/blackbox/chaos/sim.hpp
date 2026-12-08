@@ -58,6 +58,9 @@ struct ChaosStats {
     std::uint64_t messages_duplicated{0};
     std::uint64_t messages_blocked{0};  ///< Lost to partitions, cut links or down receivers.
     std::uint64_t leaders_elected{0};   ///< Terms that had a leader.
+    /// Live leaders that stopped leading (deposed by a higher term, or check-quorum); crashes
+    /// are not counted.
+    std::uint64_t leader_stepdowns{0};
     std::uint64_t max_concurrent_leaders{0};
     std::uint64_t split_brain_ticks{0};  ///< Ticks with more than one node believing it leads.
     std::uint64_t node_crashes{0};

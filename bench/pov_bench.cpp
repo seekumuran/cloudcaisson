@@ -130,7 +130,9 @@ public:
     void apply(const control::LogEntry& entry) override {
         const std::lock_guard lock(mutex_);
         std::string v(reinterpret_cast<const char*>(entry.data.data()), entry.data.size());
-        duplicates_ += seen_.insert(v).second ? 0 : 1;
+        if (!(seen_.insert(v).second)) {
+            ++duplicates_;
+        }
         values_.push_back(std::move(v));
     }
     std::vector<std::byte> snapshot() override {
@@ -561,7 +563,9 @@ int suite_failover(const Options& o) {
         for (const control::NodeId id : cluster.ids()) {
             const std::set<std::string> seen = cluster.machine(id).seen();
             for (const Ack& a : acks) {
-                lost += seen.contains(a.value) ? 0 : 1;
+                if (!(seen.contains(a.value))) {
+                    ++lost;
+                }
             }
             duplicates += cluster.machine(id).duplicates();
         }
@@ -669,7 +673,7 @@ int suite_swim(const Options& o) {
         std::this_thread::sleep_for(300ms);
         // Kill a node that hosts something (never the orchestrator's node 1).
         control::NodeId victim = 0;
-        for (control::NodeId candidate = 2 + static_cast<control::NodeId>((o.seed + trial) % (kNodes - 1));
+        for (control::NodeId candidate = 2 + (o.seed + trial) % (kNodes - 1);
              victim == 0; candidate = candidate % kNodes + 1) {
             if (candidate == 1) {
                 continue;

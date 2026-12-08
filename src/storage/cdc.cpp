@@ -264,7 +264,7 @@ std::error_code CdcReader::fill(Lsn durable) {
         need = std::max<std::size_t>(peek_log_record_size(window_), kLogRecordHeaderSize);
     }
     const Lsn have_end = window_start_ + window_.size();
-    const std::size_t available = static_cast<std::size_t>(durable - have_end);
+    const std::size_t available = durable - have_end;
     const std::size_t want = std::min(available, std::max(read_chunk_, need - std::min(need, window_.size())));
     if (want == 0) {
         return StorageErrc::log_corrupt;

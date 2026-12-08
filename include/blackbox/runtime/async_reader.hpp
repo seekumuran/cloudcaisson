@@ -11,7 +11,9 @@
 //     neither copies it twice nor evicts everything else from RAM. Requests are cut into
 //     chunks of at most max_chunk_bytes and kept queue_depth-deep in flight (one OVERLAPPED +
 //     event per queue slot, created up front), so the device sees parallel reads.
-//   * POSIX: pread() per chunk, with O_DIRECT when direct I/O is requested and supported.
+//   * POSIX: O_DIRECT when direct I/O is requested and supported, and a pool of queue_depth
+//     threads created at open() that issue pread() concurrently, so the same queue_depth
+//     chunks are in flight at once (portable to Linux and macOS without io_uring or libaio).
 //
 // Direct I/O imposes alignment: every request's offset, length and destination address must
 // be multiples of alignment() (4096 in direct mode, which covers 512-byte and 4 KiB sectors).
@@ -24,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <system_error>
 #include <vector>
@@ -101,6 +104,8 @@ private:
 
     void close() noexcept;
 
+    struct PosixWorkers;  ///< POSIX: the pread() thread pool and its task table (null on Windows).
+
     void* handle_ = nullptr;    ///< Windows HANDLE.
     int fd_ = -1;               ///< POSIX descriptor.
     bool direct_ = false;
@@ -110,6 +115,7 @@ private:
     std::uint64_t bytes_read_ = 0;
     std::uint64_t chunks_ = 0;
     std::uint32_t peak_in_flight_ = 0;
+    std::unique_ptr<PosixWorkers> workers_;
 };
 
 }  // namespace blackbox::runtime

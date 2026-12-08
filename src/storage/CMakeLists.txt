@@ -53,24 +53,35 @@ add_library(blackbox_storage STATIC
   storage_error.cpp)
 add_library(blackbox::storage ALIAS blackbox_storage)
 
-# DiskManager needs a block-I/O backend. Only the Win32 backend exists so far; DiskManager
-# itself is portable and sits on the internal BlockFile interface (block_file.hpp).
+# DiskManager and the file-backed stores sit on the internal BlockFile interface
+# (block_file.hpp); one block-I/O backend per platform implements it.
 if(WIN32)
-  target_sources(blackbox_storage PRIVATE
-    block_file_win32.cpp
-    disk_manager.cpp
-    file_log_storage.cpp
-    iceberg/directory_object_store_win32.cpp
-    parquet/cdc_parquet_files_win32.cpp
-    lsm/directory_file_system.cpp)
+  target_sources(blackbox_storage PRIVATE block_file_win32.cpp)
   # FILE_ALIGNMENT_INFO / FILE_STORAGE_INFO (direct-I/O probing) need the Windows 8+ API surface.
   target_compile_definitions(blackbox_storage PRIVATE _WIN32_WINNT=0x0A00)
+  set(_bb_has_block_io ON)
+elseif(UNIX)
+  # pread/pwrite, flock, O_DIRECT (Linux) or F_NOCACHE/F_FULLFSYNC (macOS).
+  target_sources(blackbox_storage PRIVATE block_file_posix.cpp)
+  set(_bb_has_block_io ON)
+else()
+  set(_bb_has_block_io OFF)
+endif()
+
+if(_bb_has_block_io)
+  target_sources(blackbox_storage PRIVATE
+    disk_manager.cpp
+    file_log_storage.cpp
+    iceberg/directory_object_store.cpp
+    parquet/cdc_parquet_files.cpp
+    lsm/directory_file_system.cpp)
   set(BLACKBOX_STORAGE_HAS_DISK_MANAGER ON CACHE INTERNAL "bb-storage has a block-I/O backend for this platform")
 else()
   set(BLACKBOX_STORAGE_HAS_DISK_MANAGER OFF CACHE INTERNAL "bb-storage has a block-I/O backend for this platform")
-  message(STATUS "bb-storage: no block-I/O backend for ${CMAKE_SYSTEM_NAME} yet (Win32 only); "
+  message(STATUS "bb-storage: no block-I/O backend for ${CMAKE_SYSTEM_NAME}; "
                  "building page buffers and fault injection only")
 endif()
+unset(_bb_has_block_io)
 
 set_target_properties(blackbox_storage PROPERTIES OUTPUT_NAME bb-storage)
 

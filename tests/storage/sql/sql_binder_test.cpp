@@ -9,7 +9,8 @@
 
 namespace blackbox::storage::sql {
 
-// Readable gtest failure output for types.
+// Readable gtest failure output for types (found by ADL; declared first for -Wmissing-declarations).
+void PrintTo(const LogicalType& type, std::ostream* out);
 void PrintTo(const LogicalType& type, std::ostream* out) { *out << to_string(type); }
 
 namespace {

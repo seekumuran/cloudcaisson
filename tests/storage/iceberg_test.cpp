@@ -671,7 +671,6 @@ TEST(CdcIceberg, CrashAnywhereThenResumeIsExactlyOnce) {
     EXPECT_GE(mid_stream, 3);
 }
 
-#if defined(_WIN32)
 TEST(IcebergDirectoryStore, PublishesAtomicallyAndStaysInsideItsRoot) {
     const auto dir = std::filesystem::temp_directory_path() /
                      ("bb-iceberg-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -752,7 +751,6 @@ TEST(IcebergDirectoryStore, CdcTableOnDisk) {
     EXPECT_EQ(table_contents(store, *table), non_empty(read_stream(*db.log, kInvalidLsn)));
     EXPECT_GT(table->version(), 3);
 }
-#endif
 
 }  // namespace
 }  // namespace blackbox::storage::iceberg
