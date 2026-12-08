@@ -1,33 +1,73 @@
 """Run a CI command, stream its output, and on failure publish the relevant log lines.
 
 The full output always goes to the job log. When the command fails, the lines that explain
-why (compiler errors and warnings with their context, failing test output, CMake errors) are
-also emitted as GitHub `::error` annotations, chunked so each stays within the annotation size
-limit. Annotations show up on the run summary page and through the public checks API, which
-makes failures readable without downloading the raw log.
+why are also emitted as GitHub `::error` annotations, which show up on the run summary page and
+through the public checks API, so failures are readable without downloading the raw log.
+
+GitHub truncates each annotation to a few KB and keeps about ten per step, so the report is
+dense: echoed compiler command lines are dropped, every compiler diagnostic appears once (a
+header warning is reported by every translation unit that includes it), and the result is
+packed into small chunks. Test failures keep a few lines of context instead.
 
 usage: python .github/scripts/run_logged.py <title> -- <command> [args...]
 """
+import os
 import re
 import subprocess
 import sys
 
-MAX_CHUNK_CHARS = 60_000
-MAX_ANNOTATIONS = 9  # GitHub keeps 10 error annotations per step; leave one for the exit status.
+CHUNK_CHARS = 3500
+MAX_ANNOTATIONS = 9  # GitHub keeps 10 error annotations per step; one is the exit status.
 CONTEXT_AFTER = 6
+MAX_LINE = 400
 
-INTERESTING = re.compile(
-    r"(error:|warning:|\berror\b C\d+|CMake Error|FAILED:|\*\*\*Failed|\(Failed\)|"
-    r"\[  FAILED  \]|Failure|ERROR: (Address|Thread|Undefined|Leak)Sanitizer|"
-    r"WARNING: ThreadSanitizer|runtime error:|Assertion|Expected|Which is|Value of|"
-    r"undefined reference|ld(\.lld)?: error|Timeout|Exception)",
-    re.IGNORECASE,
-)
+DIAGNOSTIC = re.compile(r"^(?P<loc>[^\s:][^:]*:\d+(?::\d+)?): (?:fatal )?(?P<kind>error|warning): ")
+CONTEXT = re.compile(r": In (?:member )?function |: In instantiation of |: In lambda function|: required from ")
+COMMAND = re.compile(r"(^|\s)-c\s+\S+\.(?:cpp|cc|c)\b.*-o\s|(^|\s)-o\s+\S+\.o(bj)?\s.*\s-c\s")
+TEST_EVENT = re.compile(
+    r"(CMake Error|\[  FAILED  \]|\*\*\*Failed|\(Failed\)|\(Timeout\)|Failure$|Expected|Which is|Value of|"
+    r"Actual:|ERROR: (Address|Thread|Undefined|Leak)Sanitizer|WARNING: ThreadSanitizer|runtime error:|"
+    r"Traceback|AssertionError|Error:|undefined reference|ld(\.lld)?: error|SUMMARY:)")
+ROOT_PREFIX = re.compile(r"^(?:/home/runner/work|/Users/runner/work|[A-Za-z]:[\\/]a)[\\/][^\\/]+[\\/][^\\/]+[\\/]")
 
 
 def escape(text):
-    # Workflow-command escaping for annotation messages.
     return text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+
+
+def shorten(line):
+    return ROOT_PREFIX.sub("", line)[:MAX_LINE]
+
+
+def compiler_report(lines):
+    """Distinct diagnostics, each preceded by its function context line, in first-seen order."""
+    seen, out = set(), []
+    context = None
+    for line in lines:
+        if COMMAND.search(line):
+            continue
+        if CONTEXT.search(line):
+            context = shorten(line)
+            continue
+        m = DIAGNOSTIC.match(shorten(line))
+        if m:
+            text = shorten(line)
+            if text not in seen:
+                seen.add(text)
+                if context and context not in seen:
+                    out.append(context)
+                    seen.add(context)
+                out.append(text)
+            context = None
+    return out
+
+
+def test_report(lines):
+    keep = set()
+    for i, line in enumerate(lines):
+        if TEST_EVENT.search(line) and not COMMAND.search(line):
+            keep.update(range(i, min(len(lines), i + CONTEXT_AFTER + 1)))
+    return [shorten(lines[i]) for i in sorted(keep) if not COMMAND.search(lines[i])]
 
 
 def main():
@@ -37,8 +77,10 @@ def main():
     title = " ".join(sys.argv[1:split]) or "command"
     command = sys.argv[split + 1:]
 
+    # LC_ALL=C: GCC prints ASCII quotes instead of locale-dependent typographic ones.
+    env = dict(os.environ, LC_ALL="C")
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, encoding="utf-8", errors="replace", bufsize=1)
+                            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env)
     lines = []
     assert proc.stdout is not None
     for line in proc.stdout:
@@ -48,25 +90,25 @@ def main():
     if code == 0:
         return 0
 
-    # Keep each interesting line plus a few lines of context after it, de-duplicated, in order.
-    keep = set()
-    for i, line in enumerate(lines):
-        if INTERESTING.search(line):
-            keep.update(range(i, min(len(lines), i + CONTEXT_AFTER + 1)))
-    selected = [lines[i] for i in sorted(keep)] or lines[-200:]
+    selected = compiler_report(lines)
+    if not selected:
+        selected = test_report(lines) or [shorten(l) for l in lines[-60:]]
 
     chunks, current = [], ""
     for line in selected:
-        piece = line[:2000] + "\n"
-        if len(current) + len(piece) > MAX_CHUNK_CHARS:
+        piece = line + "\n"
+        if current and len(current) + len(piece) > CHUNK_CHARS:
             chunks.append(current)
             current = ""
         current += piece
     if current:
         chunks.append(current)
-
-    for n, chunk in enumerate(chunks[:MAX_ANNOTATIONS], start=1):
-        print(f"::error title={title} ({n}/{min(len(chunks), MAX_ANNOTATIONS)})::{escape(chunk)}", flush=True)
+    if len(chunks) > MAX_ANNOTATIONS:
+        dropped = sum(c.count("\n") for c in chunks[MAX_ANNOTATIONS:])
+        chunks = chunks[:MAX_ANNOTATIONS]
+        chunks[-1] += f"... {dropped} more lines in the job log\n"
+    for n, chunk in enumerate(chunks, start=1):
+        print(f"::error title={title} ({n}/{len(chunks)})::{escape(chunk)}", flush=True)
     return code
 
 
