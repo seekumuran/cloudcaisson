@@ -147,7 +147,8 @@ constexpr bool kAvx2Built = true;
 constexpr bool kAvx2Built = false;
 #endif
 
-bool use_avx2() noexcept {
+// Only referenced from discarded `if constexpr` branches where the AVX2 kernels are not built.
+[[maybe_unused]] bool use_avx2() noexcept {
 #if defined(BLACKBOX_RUNTIME_HAS_AVX2)
     return active().load(std::memory_order_relaxed) == Isa::avx2;
 #else
