@@ -20,6 +20,11 @@ if(WIN32)
   # SystemTelemetrySampler: CPU/RAM from Win32, VRAM totals from DXGI, VRAM usage from PDH.
   target_sources(blackbox_control PRIVATE telemetry_win32.cpp)
   target_link_libraries(blackbox_control PUBLIC dxgi pdh)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
+  # SystemTelemetrySampler: /proc (Linux) or Mach host statistics (macOS). NVML is dlopen()ed at
+  # run time, so only the dynamic loader is linked (part of libc on glibc >= 2.34).
+  target_sources(blackbox_control PRIVATE telemetry_posix.cpp)
+  target_link_libraries(blackbox_control PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 set_target_properties(blackbox_control PROPERTIES OUTPUT_NAME bb-control)

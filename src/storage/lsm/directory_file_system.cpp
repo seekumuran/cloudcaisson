@@ -1,4 +1,4 @@
-// DirectoryFileSystem on FileLogStorage (Win32 backend for now).
+// DirectoryFileSystem on FileLogStorage (BlockFile: Win32 or POSIX backend).
 
 #include "blackbox/storage/file_log_storage.hpp"
 #include "blackbox/storage/lsm/file_system.hpp"

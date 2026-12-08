@@ -133,10 +133,8 @@ std::error_code decode_cdc_parquet(std::span<const std::byte> file, std::vector<
 /// with a valid footer. Torn or foreign files are skipped. `out` is kInvalidLsn if none.
 std::error_code latest_cdc_parquet_position(const std::filesystem::path& directory, Lsn& out);
 
-#if defined(_WIN32)
 /// A CdcFileFactory writing cdc_parquet_file_name() files into `directory` through
-/// FileLogStorage (durable sync on close). Win32 only, like FileLogStorage.
+/// FileLogStorage (durable sync on close).
 [[nodiscard]] CdcFileFactory directory_file_factory(std::filesystem::path directory);
-#endif
 
 }  // namespace blackbox::storage::parquet

@@ -1,6 +1,7 @@
 #pragma once
 
-// Internal: positional block I/O on one file. One backend per platform (block_file_win32.cpp).
+// Internal: positional block I/O on one file. One backend per platform (block_file_win32.cpp,
+// block_file_posix.cpp).
 //
 // All offsets and sizes passed in are multiples of kPageSize. When direct() is true, buffers
 // must also be aligned to kPageAlignment. Reads and writes are positional and may be issued
@@ -44,9 +45,9 @@ public:
     [[nodiscard]] bool direct() const noexcept { return direct_; }
 
 private:
-    BlockFile(void* handle, bool direct) noexcept : handle_(handle), direct_(direct) {}
+    BlockFile(std::intptr_t handle, bool direct) noexcept : handle_(handle), direct_(direct) {}
 
-    void* handle_;
+    std::intptr_t handle_;  ///< Win32 HANDLE or POSIX file descriptor.
     bool direct_;
 };
 

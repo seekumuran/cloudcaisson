@@ -36,7 +36,7 @@ std::error_code last_error() noexcept {
     }
 }
 
-HANDLE as_handle(void* handle) noexcept { return static_cast<HANDLE>(handle); }
+HANDLE as_handle(std::intptr_t handle) noexcept { return reinterpret_cast<HANDLE>(handle); }
 
 OVERLAPPED overlapped_at(std::uint64_t offset) noexcept {
     OVERLAPPED overlapped{};
@@ -127,7 +127,7 @@ BlockFile::OpenResult BlockFile::open(const std::filesystem::path& path, bool cr
     }
 
     OpenResult result;
-    result.file.reset(new BlockFile(handle, direct));
+    result.file.reset(new BlockFile(reinterpret_cast<std::intptr_t>(handle), direct));
     result.created = created;
     return result;
 }

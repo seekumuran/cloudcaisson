@@ -47,6 +47,12 @@ jobs:
             preset: dev
             build_dir: build
             ctest_args: ""
+          - name: macos / apple-clang / asan+ubsan
+            os: macos-latest
+            toolchain: apple-clang
+            preset: dev
+            build_dir: build
+            ctest_args: ""
           - name: linux / clang / tsan
             os: ubuntu-24.04
             toolchain: clang
@@ -97,6 +103,11 @@ jobs:
           sudo apt-get install -y "g++-${GCC_VERSION}"
           echo "CC=gcc-${GCC_VERSION}" >> "$GITHUB_ENV"
           echo "CXX=g++-${GCC_VERSION}" >> "$GITHUB_ENV"
+
+      # ---- macOS toolchain ----------------------------------------------------------------
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
 
       # ---- Windows toolchain --------------------------------------------------------------
       - name: Install LLVM-MinGW and Ninja (Windows)

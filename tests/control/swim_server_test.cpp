@@ -1,4 +1,4 @@
-// SwimServer over real CloudCaisson-RPC loopback connections, and the Win32 telemetry sampler.
+// SwimServer over real CloudCaisson-RPC loopback connections, and the system telemetry sampler.
 
 #include "blackbox/control/swim_server.hpp"
 #include "blackbox/control/telemetry.hpp"

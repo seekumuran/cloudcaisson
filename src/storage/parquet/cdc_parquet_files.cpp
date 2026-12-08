@@ -1,4 +1,4 @@
-// Win32 only (built with the FileLogStorage backend): CDC files in a directory.
+// CDC files in a directory, written through FileLogStorage.
 
 #include "blackbox/storage/file_log_storage.hpp"
 #include "blackbox/storage/parquet/cdc_parquet.hpp"

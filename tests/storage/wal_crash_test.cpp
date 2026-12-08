@@ -19,6 +19,10 @@
 
 #include <gtest/gtest.h>
 
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#endif
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -198,8 +202,18 @@ int run_child(const std::filesystem::path& dir, std::int64_t kill_after_us, cons
     std::string command = "\"" + std::string(BLACKBOX_WAL_CRASH_CHILD) + "\" \"" + dir.string() + "\" " +
                           std::to_string(kSeed) + " " + std::to_string(kThreads) + " " +
                           std::to_string(kill_after_us) + " 400 > \"" + output.string() + "\" 2>&1";
+#if defined(_WIN32)
     command = "\"" + command + "\"";  // cmd.exe strips one pair of outer quotes
     return std::system(command.c_str());
+#else
+    // std::system returns a wait status on POSIX: decode the child's exit code (or report a
+    // signal death as 128 + signal, the shell convention).
+    const int status = std::system(command.c_str());
+    if (status != -1 && WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return status != -1 && WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+#endif
 }
 
 TEST(WalCrash, KilledProcessesRecoverToACommittedPrefix) {
