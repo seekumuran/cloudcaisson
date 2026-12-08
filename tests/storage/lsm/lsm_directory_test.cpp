@@ -67,7 +67,9 @@ TEST(LsmDirectory, PersistsAcrossRestartsOnRealFiles) {
         std::size_t sst_on_disk = 0;
         for (const auto& entry : std::filesystem::directory_iterator(dir)) {
             const std::string name = entry.path().filename().string();
-            sst_on_disk += name.ends_with(".sst") ? 1 : 0;
+            if (name.ends_with(".sst")) {
+                ++sst_on_disk;
+            }
             EXPECT_NE(name, "MANIFEST.tmp");
         }
         EXPECT_EQ(sst_on_disk, live) << "every table on disk is live (none leaked)";

@@ -28,10 +28,28 @@ from test_normalization_pretokenize import random_text
 PROBE = os.environ.get("BB_AGENT_PROBE")
 
 
-def probe(*args: str) -> None:
+def probe(*args: str) -> str:
     r = subprocess.run([PROBE, *args], capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         raise AssertionError(f"probe {args[0]} failed ({r.returncode}): {r.stderr}")
+    return r.stdout
+
+
+def needs_same_unicode(test):
+    """Character classes, combining classes and compositions come from unicodedata on the Python
+    side and from tables generated from one fixed Unicode version on the C++ side
+    (python/tools/gen_unicode_tables.py), so they agree only on an interpreter with that version:
+    a character assigned later is unassigned (class 0, no letter) in the older tables."""
+
+    def wrapper(self):
+        if self.cpp_unicode != unicodedata.unidata_version:
+            self.skipTest(f"C++ tables are Unicode {self.cpp_unicode}, this Python has "
+                          f"{unicodedata.unidata_version}; run under the training interpreter")
+        test(self)
+
+    wrapper.__name__ = test.__name__
+    wrapper.__doc__ = test.__doc__
+    return wrapper
 
 
 def write_texts(path: str, texts: list[str]) -> None:
@@ -60,6 +78,7 @@ class AgentParityTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.dir = tempfile.TemporaryDirectory()
+        cls.cpp_unicode = probe("unicode-version").strip()
         docs = make_corpus(41, lexicon_size=1500, n_words=40_000, n_docs=16)
         cls.toks = {}
         for form in (NormalizationForm.NFC, NormalizationForm.NONE):
@@ -88,6 +107,7 @@ class AgentParityTest(unittest.TestCase):
             with open(path, "rb") as a, open(self.path("rewritten.bbtok"), "rb") as b:
                 self.assertEqual(a.read(), b.read())
 
+    @needs_same_unicode
     def test_encode_matches_in_every_special_mode(self):
         write_texts(self.path("in.txt"), self.texts)
         modes = {
@@ -110,12 +130,14 @@ class AgentParityTest(unittest.TestCase):
                     else:
                         self.assertEqual(line, want, f"{form.name}/{mode}: {text!r}")
 
+    @needs_same_unicode
     def test_nfc_matches_unicodedata(self):
         write_texts(self.path("in.txt"), self.texts)
         probe("nfc", self.path("in.txt"), self.path("out.txt"))
         for text, line in zip(self.texts, read_lines(self.path("out.txt"))):
             self.assertEqual(line, unicodedata.normalize("NFC", text).encode("utf-8").hex(), repr(text))
 
+    @needs_same_unicode
     def test_pretokenizer_matches(self):
         write_texts(self.path("in.txt"), self.texts)
         probe("pretok", self.path("in.txt"), self.path("out.txt"))

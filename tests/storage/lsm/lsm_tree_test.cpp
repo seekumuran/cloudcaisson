@@ -246,7 +246,9 @@ TEST(LsmTree, ObsoleteFilesAreDeleted) {
     ASSERT_FALSE(fs.list(names));
     std::size_t tables = 0;
     for (const auto& name : names) {
-        tables += name.ends_with(".sst") ? 1 : 0;
+        if (name.ends_with(".sst")) {
+            ++tables;
+        }
     }
     EXPECT_EQ(tables, live_tables);
     EXPECT_GT(stats.compactions, 0u);

@@ -228,8 +228,17 @@ TEST(WalCrash, KilledProcessesRecoverToACommittedPrefix) {
     const std::vector<std::int64_t> schedule = {150'000, 2'000, 400'000, 30'000, 800'000, 5'000, 250'000, 1'200'000};
     std::vector<std::uint64_t> previous(kThreads, 0);
     std::uint64_t total_progress = 0;
-    for (std::size_t round = 0; round < schedule.size(); ++round) {
-        const auto kill_after = schedule[round] + static_cast<std::int64_t>(rng() % 20'000);
+    // On a loaded machine (sanitized CI runners) process start-up can eat most of each window,
+    // so when the fixed schedule leaves too little committed work to prove anything, keep going
+    // with longer windows rather than depend on wall-clock speed.
+    constexpr std::uint64_t kMinProgress = 50;
+    constexpr std::size_t kMaxExtraRounds = 6;
+    for (std::size_t round = 0;
+         round < schedule.size() || (total_progress <= kMinProgress && round < schedule.size() + kMaxExtraRounds);
+         ++round) {
+        const std::int64_t window =
+            round < schedule.size() ? schedule[round] : std::int64_t{2'000'000} << (round - schedule.size());
+        const auto kill_after = window + static_cast<std::int64_t>(rng() % 20'000);
         const auto output = root.path() / ("child-" + std::to_string(round) + ".txt");
         const int status = run_child(live, kill_after, output);
         std::string text;
@@ -259,7 +268,7 @@ TEST(WalCrash, KilledProcessesRecoverToACommittedPrefix) {
         }
         previous = progress;
     }
-    EXPECT_GT(total_progress, 50u) << "the children barely ran; the test proves little";
+    EXPECT_GT(total_progress, kMinProgress) << "the children barely ran; the test proves little";
 
     // Finally: recover the original in-process, shut down cleanly, and reopen.
     const std::vector<std::uint64_t> none(kThreads, 0);

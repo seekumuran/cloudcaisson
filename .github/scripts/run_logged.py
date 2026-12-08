@@ -24,7 +24,10 @@ MAX_LINE = 400
 DIAGNOSTIC = re.compile(r"^(?P<loc>[^\s:][^:]*:\d+(?::\d+)?): (?:fatal )?(?P<kind>error|warning): ")
 CONTEXT = re.compile(r": In (?:member )?function |: In instantiation of |: In lambda function|: required from ")
 LINKER = re.compile(r"undefined reference to|ld(\.lld)?: error|ld: error|error: linker command failed|"
-                    r"collect2: error|multiple definition of|cannot find -l")
+                    r"collect2: error|multiple definition of|cannot find -l|^ld: |"
+                    r"Undefined symbols for architecture|duplicate symbol|referenced from:|^FAILED: ")
+# Apple ld lists the symbols on the lines after "Undefined symbols" / "duplicate symbol".
+LINKER_DETAIL = re.compile(r"^\s+(\"|_|\S+\.o|.*\.a\()")
 CTEST_NOISE = re.compile(r"^\s*Start\s+\d+: |^\s*\d+/\d+ Test\s+#\d+: .*Passed|^Running main\(\) from |"
                          r"^Note: Google Test filter|^\[(==========|----------)\]|^\s*$")
 COMMAND = re.compile(r"(^|\s)-c\s+\S+\.(?:cpp|cc|c)\b.*-o\s|(^|\s)-o\s+\S+\.o(bj)?\s.*\s-c\s")
@@ -47,7 +50,16 @@ def compiler_report(lines):
     """Distinct diagnostics, each preceded by its function context line, in first-seen order."""
     seen, out = set(), []
     context = None
+    detail_budget = 0
     for line in lines:
+        if detail_budget and LINKER_DETAIL.match(line):
+            detail_budget -= 1
+            text = shorten(line)
+            if text not in seen:
+                seen.add(text)
+                out.append(text)
+            continue
+        detail_budget = 0
         if COMMAND.search(line):
             continue
         if CONTEXT.search(line):
@@ -55,6 +67,8 @@ def compiler_report(lines):
             continue
         m = DIAGNOSTIC.match(shorten(line))
         if m or LINKER.search(line):
+            if LINKER.search(line):
+                detail_budget = 8
             text = shorten(line)
             if text not in seen:
                 seen.add(text)

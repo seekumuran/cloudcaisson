@@ -241,13 +241,17 @@ add_executable(blackbox_agent_probe agent/agent_probe_main.cpp)
 target_link_libraries(blackbox_agent_probe PRIVATE blackbox::agent blackbox::warnings)
 
 # Allocation accounting needs a replaced global operator new, so it gets its own executable: the
-# memory manager must not touch the heap after construction.
-blackbox_add_test(blackbox_runtime_alloc_test
-  SOURCES
-    runtime/runtime_zero_alloc_test.cpp
-  LIBS
-    blackbox::runtime
-  TIMEOUT 120)
+# memory manager must not touch the heap after construction. ThreadSanitizer links its own
+# strong definitions of every global operator new/delete (libclang_rt.tsan_cxx), so a second
+# replacement is a duplicate-symbol link error there; the ASan jobs run this test.
+if(NOT BLACKBOX_ENABLE_TSAN)
+  blackbox_add_test(blackbox_runtime_alloc_test
+    SOURCES
+      runtime/runtime_zero_alloc_test.cpp
+    LIBS
+      blackbox::runtime
+    TIMEOUT 120)
+endif()
 
 blackbox_add_test(blackbox_wire_test
   SOURCES
