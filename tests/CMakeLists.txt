@@ -1,8 +1,9 @@
 include(GoogleTest)
 
-# LeakSanitizer is unavailable on Windows; requesting it there aborts every test.
+# LeakSanitizer is unavailable on Windows and on Apple platforms (Apple clang's ASan runtime has
+# no LSan on arm64); requesting it there aborts every instrumented process at startup.
 set(_bb_asan_options "strict_string_checks=1:check_initialization_order=1:detect_stack_use_after_return=1")
-if(NOT WIN32)
+if(NOT WIN32 AND NOT APPLE)
   string(PREPEND _bb_asan_options "detect_leaks=1:")
 endif()
 set(BLACKBOX_TEST_ENVIRONMENT
@@ -39,7 +40,10 @@ function(blackbox_add_test name)
     GTest::gtest_main
     GTest::gmock
     ${ARG_LIBS})
-  set(_bb_properties ENVIRONMENT "${BLACKBOX_TEST_ENVIRONMENT}")
+  # ENVIRONMENT takes a list; escape its separators so the whole list stays one property value
+  # (unescaped, gtest_discover_tests would read the second variable as a property name).
+  string(REPLACE ";" "\;" _bb_environment "${BLACKBOX_TEST_ENVIRONMENT}")
+  set(_bb_properties ENVIRONMENT "${_bb_environment}")
   if(ARG_TIMEOUT)
     list(APPEND _bb_properties TIMEOUT ${ARG_TIMEOUT})
   endif()
