@@ -1,0 +1,7 @@
+timestamp,device_id,metric,value,unit
+2025-01-03T08:00:00Z,boiler-12,temperature_c,72.4,C
+2025-01-03T08:05:00Z,boiler-12,temperature_c,72.9,C
+2025-01-03T08:10:00Z,boiler-12,temperature_c,96.5,C
+2025-01-03T08:15:00Z,boiler-12,temperature_c,73.1,C
+2025-01-03T08:20:00Z,boiler-12,temperature_c,41.0,C
+2025-01-03T08:00:00Z,pump-3,flow_lpm,14.2,L/min
