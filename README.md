@@ -15,8 +15,8 @@ numerical kernels are implemented directly.
 | Wire | `wire` | CloudCaisson-RPC: framed, CRC32C-checked multiplexed streams over TCP |
 | Control plane | `control`, `sched` | Raft (durable WAL, snapshots, membership changes) and SWIM membership; a constraint-based scheduler / orchestrator with failover |
 | Storage | `storage` | Buffer pool, B+tree, MVCC transactions, WAL and recovery, LSM tree, SQL engine (parser, optimizer, executor), CDC, Parquet and Iceberg writers |
-| Workflows | `saga` | Durable sagas with idempotency keys and deterministic replay |
-| Integration | `adapters` | Canonical data model and SAP / Oracle / Workday / Salesforce adapters |
+| Workflows | `saga`, `workflow` | Durable sagas with idempotency keys and deterministic replay; `ComputedMetricWorkflow` (ingest → validate → compute → store → audit), generic over any `Adapter` |
+| Integration | `adapters` | Canonical data model and SAP / Oracle / Workday / Salesforce adapters; a generic `Adapter`/`Record` interface (`source.hpp`) that NSE and a from-scratch sensor-telemetry adapter both conform to, unmodified |
 | Governance | `policy`, `nl2sql`, `hitl`, `ledger` | RBAC + ABAC on every RPC and SQL row; deterministic NL-to-SQL with row-level security and masking; Ed25519 human-in-the-loop approval gates; RFC 9162 Merkle audit ledger |
 | AI runtime | `runtime`, `python/bb_lm` | safetensors, heterogeneous memory manager, double-buffered weight streaming, AVX2 kernels, paged KV cache, Llama-style transformer; byte-level BPE tokenizer, PyTorch model and trainer |
 | Agents | `agent` | Governed agentic bridge: every model tool call mediated by identity, schema, policy, spend caps and signed approvals |
@@ -100,6 +100,22 @@ asked in plain English under row-level security, masking and Ed25519-signed appr
 is licensed by NSE Data & Analytics: local, private use only. See
 [docs/NSE_DEMO.md](docs/NSE_DEMO.md).
 
+## Two-source metrics demo
+
+```sh
+blackbox metrics demo \
+  --bhavcopy examples/metrics-demo/bhavcopy.csv --dividends examples/metrics-demo/dividends.csv --symbol TCS \
+  --sensor examples/metrics-demo/sensors.csv --sensor-metric temperature_c --lower 50 --upper 90
+```
+
+The same generic `ComputedMetricWorkflow` computes a dividend-yield metric from NSE bhavcopy
+rows and an anomaly-count metric from an unrelated sensor-telemetry CSV, through one adapter
+interface, one saga engine and one audit ledger — the concrete evidence that the "any kind of
+data" pitch above isn't just marketing copy. `examples/metrics-demo/*` is sample data
+(placeholder prices and dividends), not real NSE figures; see
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#generic-ingestion-day-1-2026-12-09) for the design
+and what's still domain-specific.
+
 ## Benchmarks
 
 ```sh
@@ -119,6 +135,33 @@ data compatibility: the C++ namespace `blackbox` and include prefix `blackbox/`,
 `blackbox::*` and options `BLACKBOX_*`, module and binary names `bb-*`, and the versioned
 cryptographic domain-separation strings (`BLACKBOX-HITL-*-v1`, `BLACKBOX-LEDGER-STH-v1`), which
 are part of every signature and hash already issued.
+
+## Status
+
+Every module below was exercised with a real command and real captured output, not just
+`ctest` passing — the per-module detail (exact commands, exact output) is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#whole-system-verification-2026-12-10).
+
+| Module | Verified how | Result |
+| :--- | :--- | :--- |
+| Adapters / generic ingestion | NSE + sensor-telemetry adapters, both through one `Adapter` interface | ✅ real output, no gaps |
+| Governance (policy/nl2sql/hitl/ledger) | Full NSE flow: role-based masking, HITL unmask round trip, audit ledger | ✅ real output, no gaps |
+| Workflows (`ComputedMetricWorkflow`) | Dividend-yield + anomaly-count metrics, same pipeline, two data sources | ✅ real output, no gaps |
+| Control plane (Raft/SWIM/scheduler) | `make pov-benchmark`, diffed against the 2026-12-06 run | ✅ correctness identical (0 writes lost over 10 failovers); timing noisy run-to-run but same ballpark |
+| Assurance (chaos) | `bb-chaos` on real fault plans, plus a negative control (`--bug lying_fsync`) that the checker correctly catches | ✅ real output, including proof the safety checker isn't a rubber stamp |
+| Assurance (red-team) | `bb-redteam` against the full adversarial corpus | ✅ 147/147 attacks rejected, 12/12 controls permitted |
+| Contracts & CLI | `blackbox plan/inspect/validate` against `examples/deployment/`, including deliberately broken input | ✅ real output, correct failure modes |
+| FinOps | `bb-finops prices/price/demo`; demo rerun on the Release build | ✅ release build, 6 turns × 2 tenants: ≈ 0.0019 USD/turn, 0.00395 USD total, ~17 s wall (the earlier ASan/UBSan debug figures, ~3× higher and 7 min, are not representative) |
+| Agents | Searched for a standalone entry point | No demo exists; only exercised indirectly (synthetic model via FinOps, real adversarial traffic via red-team) and otherwise unit-tested only — stated plainly rather than padded |
+| AI runtime (inference engine) | Exercised indirectly via FinOps/red-team against a synthetic checkpoint | Plumbing verified; no standalone real-model inference run yet |
+
+Not re-verified this round: Python unit tests, the TSan preset, the benchmark's quick profile.
+
+Intentionally not done: the SAP/Oracle/Workday/Salesforce adapters haven't been migrated to the
+generic `Adapter` interface, and NSE's `Platform` still loads data its own way rather than
+through `Adapter`/sagas. Both are straightforward follow-ups, not blockers for the two adapters
+that do conform to it. Raft and the crypto layer pass their own test suites under ASan/UBSan but
+haven't been independently adversarially audited beyond the chaos simulator's own checks above.
 
 ## Engineering rules
 
