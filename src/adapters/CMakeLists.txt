@@ -9,10 +9,13 @@ add_library(blackbox_adapters STATIC
   gateway.cpp
   identity.cpp
   nse/bhavcopy.cpp
+  nse_source.cpp
   oracle.cpp
   read.cpp
   salesforce.cpp
   sap.cpp
+  sensor.cpp
+  source.cpp
   types.cpp
   workday.cpp)
 add_library(blackbox::adapters ALIAS blackbox_adapters)
