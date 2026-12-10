@@ -144,6 +144,7 @@ target_compile_definitions(blackbox_adapters_test PRIVATE
 blackbox_add_test(blackbox_workflow_test
   SOURCES
     workflow/computed_metric_test.cpp
+    workflow/metrics_test.cpp
   LIBS
     blackbox::adapters
     blackbox::ledger
@@ -308,6 +309,7 @@ blackbox_add_test(blackbox_cli_test
   SOURCES
     cli/cli_process_test.cpp
     cli/cli_test.cpp
+    cli/metrics_test.cpp
   LIBS
     blackbox::cli)
 target_include_directories(blackbox_cli_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -94,7 +94,8 @@ void print_overview(std::ostream& out) {
         out << line << '\n';
     }
     out << "  nse       NSE end-of-day demo: reset, load, ask, approve, audit\n"
-           "  help      Show help for a command\n"
+           "  metrics   Computed-metric workflow demo (NSE dividend yield + sensor anomalies)\n"
+           "  help     Show help for a command\n"
            "  version   Print the version\n"
            "\n"
            "Run 'blackbox help <command>' for details on a command.\n";
@@ -114,13 +115,14 @@ const CommandSpec* find_command(std::string_view name) {
 }
 
 int unknown_command(std::string_view name, std::ostream& err) {
-    std::array<std::string_view, kCommands.size() + 3> names{};
+    std::array<std::string_view, kCommands.size() + 4> names{};
     for (std::size_t i = 0; i < kCommands.size(); ++i) {
         names[i] = kCommands[i].name;
     }
     names[kCommands.size()] = "help";
     names[kCommands.size() + 1] = "version";
     names[kCommands.size() + 2] = "nse";
+    names[kCommands.size() + 3] = "metrics";
     err << "blackbox: unknown command '" << name << "'";
     if (const auto suggestion = contracts::closest_match(name, names)) {
         err << " (did you mean '" << *suggestion << "'?)";
@@ -251,6 +253,10 @@ int run(std::span<const std::string> args, const Streams& streams) {
             streams.out << kNseHelp;
             return kExitSuccess;
         }
+        if (args[1] == "metrics") {
+            streams.out << kMetricsHelp;
+            return kExitSuccess;
+        }
         return unknown_command(args[1], streams.err);
     }
     if (!first.empty() && first.front() == '-') {
@@ -259,6 +265,9 @@ int run(std::span<const std::string> args, const Streams& streams) {
     }
     if (first == "nse") {
         return run_nse(args.subspan(1), streams);
+    }
+    if (first == "metrics") {
+        return run_metrics(args.subspan(1), streams);
     }
     const CommandSpec* command = find_command(first);
     if (command == nullptr) {

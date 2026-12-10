@@ -2,7 +2,8 @@
 # built on bb-saga and the bb-adapters Adapter interface. Not specific to any one data source.
 
 add_library(blackbox_workflow STATIC
-  computed_metric.cpp)
+  computed_metric.cpp
+  metrics.cpp)
 add_library(blackbox::workflow ALIAS blackbox_workflow)
 
 set_target_properties(blackbox_workflow PROPERTIES OUTPUT_NAME bb-workflow)

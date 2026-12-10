@@ -54,6 +54,21 @@ inline constexpr std::string_view kNseHelp =
     "\n"
     "Exit status: 0 on success, 1 on a refusal or failure, 2 on usage errors.\n";
 
+inline constexpr std::string_view kMetricsHelp =
+    "Usage: blackbox metrics demo --bhavcopy F --dividends F --symbol S --sensor F\n"
+    "                             --sensor-metric M --lower X --upper Y\n"
+    "\n"
+    "Runs two metrics through one ComputedMetricWorkflow (ingest, validate, compute, store, audit):\n"
+    "  nse     dividend_yield_bps_<S>   annual dividend (from --dividends) / close, in basis points\n"
+    "  sensor  anomaly_count_<M>        readings of metric M outside [--lower, --upper]\n"
+    "Then prints the audit ledger entries and verifies the ledger. State is in memory only.\n"
+    "Sample inputs: examples/metrics-demo/.\n"
+    "\n"
+    "Exit status: 0 on success, 1 on a failure, 2 on usage errors.\n";
+
+/// `blackbox metrics ...`.
+int run_metrics(std::span<const std::string> args, const Streams& streams);
+
 /// `blackbox nse ...` (its own option grammar: --state, --user, --approval, ...).
 int run_nse(std::span<const std::string> args, const Streams& streams);
 
