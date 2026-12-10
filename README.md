@@ -165,7 +165,7 @@ haven't been independently adversarially audited beyond the chaos simulator's ow
 
 ## Engineering rules
 
-See [CLAUDE.md](CLAUDE.md): no stubs, strict warnings as errors, sanitizers on every test,
+See the [Principles](docs/ARCHITECTURE.md#principles): no stubs, strict warnings as errors, sanitizers on every test,
 verify (build + full test suite) before done, and no wrappers around third-party engines.
 
 ## License
