@@ -2,7 +2,7 @@
 
 ## Principles
 
-These come from the project rules in `CLAUDE.md` and override convenience:
+These are the project's engineering rules and override convenience:
 
 1. **No stubs.** Every function that is merged is complete. Empty directories are
    placeholders for future modules. There are no placeholder functions.
