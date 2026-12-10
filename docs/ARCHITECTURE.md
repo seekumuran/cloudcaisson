@@ -3337,3 +3337,53 @@ cmake --preset release && cmake --build build-release -j
 |------------------|---------|--------|
 | GoogleTest       | 1.17.0  | GitHub tag tarball, SHA-256 pinned |
 | Google Benchmark | 1.9.4   | GitHub tag tarball, SHA-256 pinned. Built with `-Wno-c2y-extensions` on Clang ≥ 22 because its own `-pedantic-errors` rejects `__COUNTER__`. |
+
+## Generic ingestion (Day 1, 2026-12-09)
+
+CloudCaisson is pitched as a platform for any kind of data, but before Day 1 the NSE demo was a
+separate subsystem (its own `EquityBar`, SQL tables, NL2SQL and policy wiring) and the four
+enterprise vendor translators (`sap`, `oracle`, `workday`, `salesforce`) were bespoke free
+functions into the CDM. There was no shared adapter abstraction, and `src/saga/` was unused by
+the NSE flow.
+
+### Decision: a shallow `Adapter` interface above the CDM, not a CDM retrofit
+
+Forcing a daily OHLCV bar into the CDM's `SalesOrder`/`Customer` shape was rejected as dishonest.
+The two kinds of data share only the *shape* of ingestion: bytes in, named fields out, per-row
+problems reported as `Issue`s rather than aborting the input. `include/blackbox/adapters/source.hpp`
+therefore defines `Adapter { name(); ingest(raw, source) -> IngestResult }`, where
+`IngestResult` is `vector<Record>` plus `Issues` and `Record = map<string, FieldValue>`
+(`FieldValue = variant<monostate, int64_t, double, string>`). `Record` carries no business
+meaning and is not a competing canonical model.
+
+Two adapters conform:
+
+- `NseBhavcopyAdapter` wraps the existing, unmodified `nse::parse_bhavcopy` and projects each
+  `EquityBar` into a `Record` (prices as `int64_t` paise).
+- `sensor::SensorReadingAdapter` is a from-scratch second source (`timestamp,device_id,metric,
+  value,unit` CSV; one row per reading, no cross-row invariants). It needed no change to
+  `Adapter`; `tests/adapters/source_test.cpp` drives both through one `const Adapter&` function.
+
+### Generic vs. domain-specific
+
+Generic: `Adapter`/`Record`/`IngestResult`, and `workflow::ComputedMetricWorkflow`.
+Still domain-specific: the CDM and every vendor field mapping; NSE's `EquityBar`, SQL tables,
+NL2SQL and policy wiring; and the meaning of any one `Record`'s fields (hence `ComputeFn` is
+supplied by the caller).
+
+### Generic computed-metric workflow on `bb-saga`
+
+`build_computed_metric_workflow(ComputedMetricWorkflowConfig)` builds a 4-step saga:
+**ingest -> validate -> compute -> store (+ audit)**, parameterized by adapter, `ComputeFn` and
+an idempotent `StoreFn`. Every step re-derives its result from the saga's durable data (`raw`,
+`source`, earlier writes), so retry, crash-resume and replay behave like any other saga.
+`ingest` is fatal on zero records; `validate` is fatal if ingest reported any row-level error;
+`compute` is fatal if `ComputeFn` returns nullopt; `store` calls `StoreFn` and, if configured,
+appends one `workflow_transition` audit entry.
+
+### Not done in Day 1
+
+- The four enterprise adapters are not migrated to `Adapter`.
+- NSE's `Platform` (`nse_platform.hpp`) still does its own ad hoc loading, not via the adapter or sagas.
+- No demo was wired on top of the workflow (Day 2).
+- No Raft/crypto hardening.
