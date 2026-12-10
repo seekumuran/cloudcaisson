@@ -3385,5 +3385,118 @@ appends one `workflow_transition` audit entry.
 
 - The four enterprise adapters are not migrated to `Adapter`.
 - NSE's `Platform` (`nse_platform.hpp`) still does its own ad hoc loading, not via the adapter or sagas.
-- No demo was wired on top of the workflow (Day 2).
+- No demo was wired on top of the workflow in Day 1 (added in Day 2, below).
 - No Raft/crypto hardening.
+
+## Day 2: a demo on `ComputedMetricWorkflow` (2026-12-10)
+
+Two concrete metrics, computed through the exact same generic workflow built on Day 1:
+
+- **`dividend_yield_bps_<SYMBOL>`** (NSE): annual dividend per share, divided by the bhavcopy
+  close, in basis points, floor-divided as integers. Bhavcopy has no dividend field, so
+  dividends come from a caller-supplied CSV (`symbol,annual_dividend_per_share`) — nothing is
+  invented. `examples/metrics-demo/dividends.csv` is placeholder data, not real NSE dividends;
+  it is never mixed with real bhavcopy rows in the shipped demo, since that combination would
+  print a real-looking yield that isn't one.
+- **`anomaly_count_<metric>`** (sensor): count of readings outside a caller-supplied inclusive
+  `[lower, upper]` range, compared as exact decimals, no z-score or per-device logic.
+
+`blackbox metrics demo` runs both through one saga engine, one in-memory store and one audit
+ledger, and prints the computed values plus "ledger verification: ok". That ledger is the
+metrics demo's own in-memory one, distinct from the NSE CLI's persisted ledger (`nse audit`) —
+the two are not unified, and the demo doesn't claim otherwise.
+
+Tests: `tests/workflow/metrics_test.cpp` (9 cases) and `tests/cli/metrics_test.cpp` (4 cases),
+covering the success path and four failure paths (unknown symbol, symbol missing from
+bhavcopy, a sensor batch with a bad row refused at `validate`, an unknown sensor metric).
+
+### Verified end to end (2026-12-10)
+
+Both the NSE governance flow and the metrics demo were run against this branch's actual build
+(`cmake --preset dev`, ASan+UBSan, `-Werror`), not just asserted:
+
+- `nse reset` + loading five real bhavcopy days: 18,709 rows into `nse_eq`, 500 sectors loaded.
+- `nse ask` as `analyst` vs. `intern`, same question: row-level security (`series = 'EQ'`) and
+  column masking (`traded_value` → `[masked]`) both actually appear in the intern's output.
+- HITL unmask round trip: intern's own approval attempt refused ("does not hold the approver
+  role"), asking before approval refused ("pending"), approver signs (Ed25519), intern then
+  sees the real value, and replaying the same approval is refused ("consumed") — single-use,
+  confirmed by trying it twice.
+- `nse audit`: 16 entries including both refusals, ending "Ledger verification: OK".
+- `blackbox metrics demo --lower 50 --upper 90` on the sample files:
+  `dividend_yield_bps_TCS = 279` and `anomaly_count_temperature_c = 2`, both landing in the
+  (separate, in-memory) ledger, which verifies "ok".
+
+### Still out of scope after Day 2
+
+Unchanged from Day 1: the four enterprise adapters are not migrated to `Adapter`; NSE's
+`Platform` is not rewired through `Adapter`/sagas; Raft and the crypto layer are unit-tested
+but not independently/adversarially hardened.
+
+## Whole-system verification (2026-12-10)
+
+Every module in the README's component table was exercised with a real command and real
+output, against `build/` (Debug, ASan+UBSan) except the PoV benchmark and the FinOps demo,
+which use `build-release/`. Nothing was fixed or changed to make these pass; this is a
+snapshot of what already worked.
+
+**PoV benchmark** (`make pov-benchmark`, full profile, ~174s): fresh `pov-results.json` and
+`BENCHMARKS.md` diffed against the committed 2026-12-06 run, same machine/compiler/build type.
+Correctness is identical: 0 acknowledged writes lost across 10 leader-failover trials in both
+runs (13,220 acked writes in the fresh run, 16,098 in the committed one), all replicas
+converged with 0 duplicate applies; all 150 chaos runs (6 profiles × 25 seeds) settled with no
+violations; determinism digests identical across all 6 profiles; streaming tokens identical
+across all four inference modes. Timing is noisier but in the same ballpark (e.g. failover
+write RTO median 244ms vs. 288ms, election median 235ms vs. 279ms) — real measurement noise on
+a shared machine, not drift in correctness. Quote ranges, not the committed figures as fixed.
+
+**Chaos simulator** (`bb-chaos`, fault plans from `python -m chaos gen`): a seed-7 partition
+run and a seed-3 storm run (242 node crashes) both exited clean with `ok: true`, 0 violations.
+A negative control — one of the repo's own bug-detection cases re-run with `--bug lying_fsync`
+injected — exited 1 with 383 violations including `leader_completeness` and
+`state_machine_safety`, confirming the safety checker actually catches a broken Raft host
+rather than passing everything.
+
+**Red-team suite** (`bb-redteam run redteam/corpus`): 147/147 attack scenarios rejected
+(prompt injection, NL2SQL exfiltration, unapproved-transaction attempts), 12/12 legitimate
+control cases correctly permitted. Verdict: 100% deterministic rejection. Takes ~5-6 minutes
+on a debug build.
+
+**FinOps** (`bb-finops prices`, `price`, `demo --turns 6 --threads 2`): `prices`/`price` give
+exact arithmetic (e.g. `cpu_ns 2000000000` → `0.0000268 USD`). The `demo` was first run on the
+ASan/UBSan debug build, where it took 7m11s and ~310,000 cpu_ms for 6 turns — sanitizer
+overhead that inflated every dollar figure roughly 3×. Rerun on the Release build
+(`build-release/src/finops/bb-finops.exe demo --prices finops/prices/reference.json --turns 6
+--threads 2`, two consecutive runs, ~17-18s wall each, 99.58% of process CPU attributed to
+transactions):
+
+| tenant | kind | txns | cpu_ms | tokens | cost (USD) | cost/txn (USD) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| acme | agent.tool | 12 | ~5.5-5.7 | 0 | 0.0000181 | 0.0000015 |
+| acme | agent.turn | 6 | ~12,800-13,100 | 11,220 | 0.001942-0.001946 | ~0.000324 |
+| globex | agent.tool | 12 | ~4.8-4.9 | 0 | 0.0000181 | 0.0000015 |
+| globex | agent.turn | 6 | ~13,600-13,800 | 11,220 | 0.001951-0.001954 | ~0.000325 |
+
+Fully loaded per business transaction: ≈ 0.00011 USD per tenant (18 root transactions each).
+Total ≈ 0.00395 USD, of which 0.0000152 USD is unattributed `db.redo` I/O. The CPU per turn
+(~2.2 s) is dominated by running a synthetic checkpoint on the CPU runtime, so these figures
+describe this machine and this synthetic model, not any production inference cost.
+Token counts, I/O bytes and the unattributed amount are identical between runs; only CPU time
+varies.
+
+**Contracts & topology CLI** (`blackbox plan/inspect/validate`): `plan` on
+`examples/deployment/topology.yaml` correctly sequences 4 services into 3 startup waves across
+2 nodes; `inspect` lists all 4 contracts; `validate` correctly fails on the topology file itself
+(wrong `kind:`, 5 errors) and correctly passes on the 4 individual service contracts; shrinking
+a node to 1 CPU correctly fails `plan`. One contract produces a warning about an optional
+tracing dependency not present in the deployment — working as intended, if possibly surprising
+to a first-time user.
+
+**Agent runtime** (`src/agent/`): no standalone entry point exists, and none was built to force
+one. It's exercised indirectly two ways: through FinOps's `demo`, which drives the real bridge
+against a synthetic (random-weight) checkpoint — proving the plumbing/metering, not model
+quality — and through red-team, where the bridge faces real adversarial traffic from a scripted
+model. Beyond that, it's unit-tested only.
+
+**Not re-verified this round**: Python unit tests, the TSan preset, the benchmark's quick
+profile.
