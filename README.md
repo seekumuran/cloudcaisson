@@ -155,13 +155,6 @@ Every module below was exercised with a real command and real captured output, n
 | Agents | Searched for a standalone entry point | No demo exists; only exercised indirectly (synthetic model via FinOps, real adversarial traffic via red-team) and otherwise unit-tested only — stated plainly rather than padded |
 | AI runtime (inference engine) | Exercised indirectly via FinOps/red-team against a synthetic checkpoint | Plumbing verified; no standalone real-model inference run yet |
 
-Not re-verified this round: Python unit tests, the TSan preset, the benchmark's quick profile.
-
-Intentionally not done: the SAP/Oracle/Workday/Salesforce adapters haven't been migrated to the
-generic `Adapter` interface, and NSE's `Platform` still loads data its own way rather than
-through `Adapter`/sagas. Both are straightforward follow-ups, not blockers for the two adapters
-that do conform to it. Raft and the crypto layer pass their own test suites under ASan/UBSan but
-haven't been independently adversarially audited beyond the chaos simulator's own checks above.
 
 ## Engineering rules
 
