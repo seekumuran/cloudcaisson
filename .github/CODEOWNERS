@@ -1,0 +1,3 @@
+# Repository-wide ownership. This routes eligible pull-request review requests
+# to the project maintainer; it does not replace required-review branch rules.
+* @seekumuran

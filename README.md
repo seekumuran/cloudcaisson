@@ -7,6 +7,25 @@ plane, a governed agentic runtime for language models and the inference engine t
 with no runtime dependencies: storage layouts, wire framing, consensus, cryptography and
 numerical kernels are implemented directly.
 
+
+## Security and supply-chain assurance
+
+CloudCaisson maintains a security engineering programme covering repository posture, secure
+development, and release integrity.
+
+- [Security policy](SECURITY.md) — private vulnerability reporting and coordinated disclosure.
+- [Security assurance](docs/security/ASSURANCE.md) — implemented controls, verification evidence,
+  known gaps, and release assurance criteria.
+- [OpenSSF Scorecard workflow](.github/workflows/scorecard.yml) — scheduled and default-branch
+  repository security posture analysis.
+- [Dependabot configuration](.github/dependabot.yml) — automated GitHub Actions and Python
+  dependency update pull requests.
+
+The Scorecard workflow and repository controls are intended to provide measurable evidence of
+security practices; they are not a certification or a claim that the project is vulnerability-free.
+Release signing, SBOM publication, and build provenance are tracked as follow-up release-engineering
+work and must not be considered complete until independently verified.
+
 ## Components
 
 | Area | Module | What it does |
