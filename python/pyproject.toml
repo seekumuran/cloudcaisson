@@ -33,7 +33,7 @@ train = [
   "numpy==2.2.6",
 ]
 test = [
-  "pytest==8.3.5",
+  "pytest==9.2.0",
 ]
 
 [tool.setuptools.packages.find]
