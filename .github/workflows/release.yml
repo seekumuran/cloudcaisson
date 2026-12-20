@@ -129,7 +129,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-files
-          path: dist/*
+          path: |
+            dist/*.tar.gz
+            dist/*.spdx.json
+            dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
 
@@ -184,7 +187,10 @@ jobs:
           tag_name: ${{ needs.build.outputs.tag }}
           fail_on_unmatched_files: true
           files: |
-            dist/*
+            dist/*.tar.gz
+            dist/*.spdx.json
+            dist/SHA256SUMS
+            dist/*.sigstore.json
           generate_release_notes: true
           draft: true
           make_latest: false
