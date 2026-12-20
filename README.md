@@ -26,6 +26,16 @@ security practices; they are not a certification or a claim that the project is 
 Release signing, SBOM publication, and build provenance are tracked as follow-up release-engineering
 work and must not be considered complete until independently verified.
 
+## Release integrity
+
+Version-tagged releases are built through [the release workflow](.github/workflows/release.yml).
+The workflow creates a Linux x86-64 CLI archive, an SPDX JSON source SBOM, SHA-256 checksums,
+keyless Sigstore signature bundles, and GitHub build-provenance attestations. Releases are
+created as drafts for maintainer verification before publication.
+
+See [Release Verification](docs/security/RELEASE-VERIFICATION.md) for checksum, signature,
+and provenance verification instructions and the current platform/assurance limitations.
+
 ## Components
 
 | Area | Module | What it does |
