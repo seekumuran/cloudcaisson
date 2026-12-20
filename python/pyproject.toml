@@ -9,7 +9,7 @@
 #   pip install -e "python[test]"    # pytest runner for python/tests (unittest also works)
 
 [build-system]
-requires = ["setuptools==80.9.0"]
+requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
