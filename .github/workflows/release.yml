@@ -1,0 +1,161 @@
+name: Release integrity
+
+'on':
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build (must point to this workflow's commit)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and package Linux release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+          fi
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Refusing non-semver release tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "artifact_name=cloudcaisson-${TAG}-linux-x86_64" >> "${GITHUB_OUTPUT}"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes cmake ninja-build g++
+
+      - name: Configure release build
+        run: |
+          cmake --preset release \
+            -DBLACKBOX_BUILD_TESTS=OFF \
+            -DBLACKBOX_BUILD_BENCHMARKS=OFF \
+            -DBLACKBOX_WARNINGS_AS_ERRORS=ON
+
+      - name: Build CLI
+        run: cmake --build build-release --target blackbox_cli_main --parallel 4
+
+      - name: Verify CLI output
+        run: |
+          test -x build-release/src/cli/blackbox
+          build-release/src/cli/blackbox --help
+
+      - name: Package release
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          ARTIFACT_NAME: ${{ steps.meta.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/package
+          install -m 0755 build-release/src/cli/blackbox dist/package/blackbox
+          install -m 0644 LICENSE NOTICE README.md dist/package/
+          tar --sort=name --mtime='UTC 1970-01-01' \
+            --owner=0 --group=0 --numeric-owner \
+            -C dist -czf "dist/${ARTIFACT_NAME}.tar.gz" package
+          (
+            cd dist
+            sha256sum "${ARTIFACT_NAME}.tar.gz" > SHA256SUMS
+          )
+
+      - name: Generate source SBOM (SPDX JSON)
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/cloudcaisson-${{ steps.meta.outputs.tag }}-source.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Upload release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  attest-and-publish:
+    name: Sign, attest, and publish
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-files
+          path: dist
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign release archive and SBOM with keyless Sigstore
+        env:
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          cosign sign-blob --yes \
+            --bundle "dist/${ARTIFACT_NAME}.tar.gz.sigstore.json" \
+            "dist/${ARTIFACT_NAME}.tar.gz"
+          cosign sign-blob --yes \
+            --bundle "dist/cloudcaisson-${RELEASE_TAG}-source.spdx.json.sigstore.json" \
+            "dist/cloudcaisson-${RELEASE_TAG}-source.spdx.json"
+          cosign sign-blob --yes \
+            --bundle dist/SHA256SUMS.sigstore.json \
+            dist/SHA256SUMS
+
+      - name: Generate SLSA build provenance for release archive
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/${{ needs.build.outputs.artifact_name }}.tar.gz
+
+      - name: Generate SLSA build provenance for source SBOM
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/cloudcaisson-${{ needs.build.outputs.tag }}-source.spdx.json
+
+      - name: Publish GitHub release assets
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/*
+          generate_release_notes: true
+          draft: true
+          make_latest: false
