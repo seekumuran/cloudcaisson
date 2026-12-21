@@ -171,9 +171,8 @@ int run_metrics(std::span<const std::string> args, const Streams& streams) {
     ledger::LedgerOptions lo;
     lo.checkpoint_every = 1;
     const auto wall_ms = [] {
-        return static_cast<std::int64_t>(
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-                .count());
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
     };
     if (const std::error_code ec = ledger::AuditLedger::open(&fs, seed, lo, wall_ms, audit)) {
         streams.err << "blackbox metrics: audit ledger: " << ec.message() << '\n';
