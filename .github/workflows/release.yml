@@ -1,4 +1,4 @@
-name: Release integrity
+name: Windows release integrity
 
 'on':
   push:
@@ -12,10 +12,18 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  LLVM_MINGW_VERSION: "20261117"
+  BLACKBOX_DEPS_CACHE: ${{ github.workspace }}/.deps-cache
+
 jobs:
-  verify:
-    name: Verify tagged source
-    runs-on: ubuntu-24.04
+  build-windows:
+    name: Verify and package Windows x86-64
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
     steps:
       - name: Checkout full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,20 +32,48 @@ jobs:
           persist-credentials: false
 
       - name: Require tag commit to be on main
+        shell: pwsh
         run: |
-          set -euo pipefail
           git fetch origin main
-          git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
+          git merge-base --is-ancestor "$env:GITHUB_SHA" origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Release tag must point to a commit reachable from main." }
 
-      - name: Install build tools
+      - name: Resolve release metadata
+        id: meta
+        shell: pwsh
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes cmake ninja-build g++
+          $tag = "$env:GITHUB_REF_NAME"
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Refusing non-semver release tag: $tag"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "artifact_name=cloudcaisson-$tag-windows-x86_64" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Cache dependency archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/BlackboxDependencies.cmake') }}
+          restore-keys: deps-
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.10"
+
+      - name: Install LLVM-MinGW and Ninja
+        shell: pwsh
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-x86_64"
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\llvm-mingw.zip"
+          Expand-Archive "$env:RUNNER_TEMP\llvm-mingw.zip" -DestinationPath "$env:RUNNER_TEMP"
+          $toolchainBin = "$env:RUNNER_TEMP\$name\bin"
+          $toolchainBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "CC=clang" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CXX=clang++" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LLVM_MINGW_BIN=$toolchainBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          choco install ninja --no-progress -y
 
       - name: Configure sanitizer test build
         run: cmake --preset dev
@@ -48,97 +84,69 @@ jobs:
       - name: Run full test suite
         run: ctest --test-dir build --output-on-failure --parallel 4
 
-  build:
-    name: Build and package Linux release
-    needs: verify
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
-      artifact_name: ${{ steps.meta.outputs.artifact_name }}
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Resolve release metadata
-        id: meta
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
-          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Refusing non-semver release tag: ${TAG}" >&2
-            exit 1
-          fi
-          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
-          echo "artifact_name=cloudcaisson-${TAG}-linux-x86_64" >> "${GITHUB_OUTPUT}"
-
-      - name: Prepare release output directory
-        run: mkdir -p dist
-
-      - name: Generate source SBOM (SPDX JSON)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: .
-          format: spdx-json
-          output-file: dist/cloudcaisson-${{ steps.meta.outputs.tag }}-source.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes cmake ninja-build g++
-
       - name: Configure release build
-        run: |
-          cmake --preset release \
-            -DBLACKBOX_BUILD_TESTS=OFF \
-            -DBLACKBOX_BUILD_BENCHMARKS=OFF \
-            -DBLACKBOX_WARNINGS_AS_ERRORS=ON
+        run: cmake --preset release -DBLACKBOX_BUILD_TESTS=OFF -DBLACKBOX_BUILD_BENCHMARKS=OFF -DBLACKBOX_WARNINGS_AS_ERRORS=ON
 
       - name: Build CLI
         run: cmake --build build-release --target blackbox_cli_main --parallel 4
 
-      - name: Verify CLI output
-        run: |
-          test -x build-release/src/cli/blackbox
-          build-release/src/cli/blackbox --help
-
-      - name: Package release
+      - name: Assemble and smoke-test Windows package
+        shell: pwsh
         env:
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           ARTIFACT_NAME: ${{ steps.meta.outputs.artifact_name }}
         run: |
-          set -euo pipefail
-          mkdir -p dist/package
-          install -m 0755 build-release/src/cli/blackbox dist/package/blackbox
-          install -m 0644 LICENSE NOTICE README.md dist/package/
-          tar --sort=name --mtime='UTC 1970-01-01' \
-            --owner=0 --group=0 --numeric-owner \
-            -czf "dist/${ARTIFACT_NAME}.tar.gz" -C dist package
-          (
-            cd dist
-            sha256sum "${ARTIFACT_NAME}.tar.gz" > SHA256SUMS
-          )
+          $ErrorActionPreference = "Stop"
+          $exe = Join-Path $PWD "build-release\src\cli\blackbox.exe"
+          if (-not (Test-Path $exe)) { throw "Expected CLI executable was not produced: $exe" }
 
-      - name: Upload release files
+          $dist = Join-Path $PWD "dist"
+          $package = Join-Path $dist "cloudcaisson"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Copy-Item $exe (Join-Path $package "blackbox.exe")
+          Copy-Item LICENSE, NOTICE, README.md $package
+
+          # Bundle non-system DLL imports from LLVM-MinGW; Windows system DLLs remain OS dependencies.
+          $imports = & (Join-Path $env:LLVM_MINGW_BIN "llvm-objdump.exe") -p $exe |
+            Select-String "DLL Name:" |
+            ForEach-Object { ($_ -split "DLL Name:")[1].Trim() } |
+            Sort-Object -Unique
+          foreach ($dll in $imports) {
+            if (Test-Path (Join-Path "$env:SystemRoot\System32" $dll)) { continue }
+            $runtimeDll = Join-Path $env:LLVM_MINGW_BIN $dll
+            if (-not (Test-Path $runtimeDll)) {
+              throw "Non-system runtime dependency '$dll' was not found in the selected toolchain."
+            }
+            Copy-Item $runtimeDll $package
+          }
+
+          $zip = Join-Path $dist "$env:ARTIFACT_NAME.zip"
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip -Force
+
+          $extract = Join-Path $env:RUNNER_TEMP "cloudcaisson-release-package-test"
+          Expand-Archive $zip -DestinationPath $extract -Force
+          $savedPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $output = & (Join-Path $extract "blackbox.exe") --help 2>&1
+            if ($LASTEXITCODE -ne 0) {
+              throw "Packaged CLI failed with exit code $LASTEXITCODE. Output: $output"
+            }
+          }
+          finally {
+            $env:PATH = $savedPath
+          }
+
+      - name: Upload Windows release archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files
-          path: |
-            dist/*.tar.gz
-            dist/*.spdx.json
-            dist/SHA256SUMS
+          name: windows-release-archive
+          path: dist/${{ steps.meta.outputs.artifact_name }}.zip
           if-no-files-found: error
           retention-days: 14
 
-  attest-and-publish:
-    name: Sign, attest, and publish
-    needs: build
+  sign-attest-publish:
+    name: SBOM, checksums, Sigstore and provenance
+    needs: build-windows
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -146,48 +154,65 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
-      - name: Download release files
+      - name: Checkout source for SBOM
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download Windows release archive
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-files
+          name: windows-release-archive
           path: dist
+
+      - name: Generate source SBOM (SPDX JSON)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/cloudcaisson-${{ needs.build-windows.outputs.tag }}-source.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate SHA-256 checksums
+        env:
+          TAG: ${{ needs.build-windows.outputs.tag }}
+          ARTIFACT_NAME: ${{ needs.build-windows.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum "${ARTIFACT_NAME}.zip" "cloudcaisson-${TAG}-source.spdx.json" > SHA256SUMS
 
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
-      - name: Sign release archive and SBOM with keyless Sigstore
+      - name: Sign Windows archive, SBOM and checksums
         env:
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
-          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          TAG: ${{ needs.build-windows.outputs.tag }}
+          ARTIFACT_NAME: ${{ needs.build-windows.outputs.artifact_name }}
         run: |
           set -euo pipefail
-          cosign sign-blob --yes \
-            --bundle "dist/${ARTIFACT_NAME}.tar.gz.sigstore.json" \
-            "dist/${ARTIFACT_NAME}.tar.gz"
-          cosign sign-blob --yes \
-            --bundle "dist/cloudcaisson-${RELEASE_TAG}-source.spdx.json.sigstore.json" \
-            "dist/cloudcaisson-${RELEASE_TAG}-source.spdx.json"
-          cosign sign-blob --yes \
-            --bundle dist/SHA256SUMS.sigstore.json \
-            dist/SHA256SUMS
+          cosign sign-blob --yes --bundle "dist/${ARTIFACT_NAME}.zip.sigstore.json" "dist/${ARTIFACT_NAME}.zip"
+          cosign sign-blob --yes --bundle "dist/cloudcaisson-${TAG}-source.spdx.json.sigstore.json" "dist/cloudcaisson-${TAG}-source.spdx.json"
+          cosign sign-blob --yes --bundle dist/SHA256SUMS.sigstore.json dist/SHA256SUMS
 
-      - name: Generate SLSA build provenance for release archive
+      - name: Generate GitHub build provenance for Windows archive
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/${{ needs.build.outputs.artifact_name }}.tar.gz
+          subject-path: dist/${{ needs.build-windows.outputs.artifact_name }}.zip
 
-      - name: Generate SLSA build provenance for source SBOM
+      - name: Generate GitHub build provenance for source SBOM
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/cloudcaisson-${{ needs.build.outputs.tag }}-source.spdx.json
+          subject-path: dist/cloudcaisson-${{ needs.build-windows.outputs.tag }}-source.spdx.json
 
-      - name: Publish GitHub release assets
+      - name: Publish draft Windows release
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
-          tag_name: ${{ needs.build.outputs.tag }}
+          tag_name: ${{ needs.build-windows.outputs.tag }}
           fail_on_unmatched_files: true
           files: |
-            dist/*.tar.gz
+            dist/*.zip
             dist/*.spdx.json
             dist/SHA256SUMS
             dist/*.sigstore.json
