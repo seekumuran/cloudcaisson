@@ -1,0 +1,136 @@
+name: Windows release package smoke test
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-package.yml"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "cmake/**"
+      - "include/**"
+      - "src/**"
+      - "LICENSE"
+      - "NOTICE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLVM_MINGW_VERSION: "20261117"
+  BLACKBOX_DEPS_CACHE: ${{ github.workspace }}/.deps-cache
+
+jobs:
+  package:
+    name: Windows x86-64 release package
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache dependency archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .deps-cache
+          key: deps-${{ hashFiles('cmake/BlackboxDependencies.cmake') }}
+          restore-keys: deps-
+
+      - name: Install LLVM-MinGW and Ninja
+        shell: pwsh
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-x86_64"
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip"
+          Invoke-WebRequest -Uri $url -OutFile "$env:RUNNER_TEMP\llvm-mingw.zip"
+          Expand-Archive "$env:RUNNER_TEMP\llvm-mingw.zip" -DestinationPath "$env:RUNNER_TEMP"
+          $toolchainBin = "$env:RUNNER_TEMP\$name\bin"
+          $toolchainBin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "CC=clang" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CXX=clang++" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LLVM_MINGW_BIN=$toolchainBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          choco install ninja --no-progress -y
+
+      - name: Configure release build
+        run: |
+          cmake --preset release -DBLACKBOX_BUILD_TESTS=OFF -DBLACKBOX_BUILD_BENCHMARKS=OFF -DBLACKBOX_WARNINGS_AS_ERRORS=ON
+
+      - name: Build CLI
+        run: cmake --build build-release --target blackbox_cli_main --parallel 4
+
+      - name: Assemble and validate Windows package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Join-Path $PWD "build-release\src\cli\blackbox.exe"
+          if (-not (Test-Path $exe)) { throw "Expected CLI executable was not produced: $exe" }
+
+          $dist = Join-Path $PWD "dist"
+          $package = Join-Path $dist "cloudcaisson"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          Copy-Item $exe (Join-Path $package "blackbox.exe")
+          Copy-Item LICENSE, NOTICE $package
+
+          # Bundle non-system DLL imports from LLVM-MinGW so users do not need the
+          # compiler toolchain installed. Windows-provided DLLs remain OS dependencies.
+          $runtimeDir = Join-Path $package "runtime"
+          $imports = & (Join-Path $env:LLVM_MINGW_BIN "llvm-objdump.exe") -p $exe |
+            Select-String "DLL Name:" |
+            ForEach-Object { ($_ -split "DLL Name:")[1].Trim() } |
+            Sort-Object -Unique
+          foreach ($dll in $imports) {
+            if (Test-Path (Join-Path "$env:SystemRoot\System32" $dll)) { continue }
+            $runtimeDll = Join-Path $env:LLVM_MINGW_BIN $dll
+            if (-not (Test-Path $runtimeDll)) {
+              throw "Non-system runtime dependency '$dll' was not found in the selected toolchain."
+            }
+            New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
+            Copy-Item $runtimeDll $runtimeDir
+          }
+
+          @'
+          CloudCaisson — Windows x86-64 package
+
+          Supported product platform: Windows 11, 64-bit.
+
+          Usage:
+            blackbox.exe --help
+
+          Place any files from the runtime directory beside blackbox.exe before
+          running if your environment does not search that directory automatically.
+          '@ | Set-Content -Encoding utf8 (Join-Path $package "README.txt")
+
+          $zip = Join-Path $dist "cloudcaisson-windows-x86_64.zip"
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip -Force
+
+          # Test the actual archive in an isolated directory without LLVM-MinGW on PATH.
+          $extract = Join-Path $env:RUNNER_TEMP "cloudcaisson-package-test"
+          Expand-Archive $zip -DestinationPath $extract -Force
+          $savedPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $extractedExe = Join-Path $extract "blackbox.exe"
+            $output = & $extractedExe --help 2>&1
+            if ($LASTEXITCODE -ne 0) {
+              throw "Packaged CLI failed with exit code $LASTEXITCODE. Output: $output"
+            }
+            if (($output -join "`n") -notmatch "blackbox|usage|commands") {
+              throw "Packaged CLI --help output did not look like CLI help: $output"
+            }
+          }
+          finally {
+            $env:PATH = $savedPath
+          }
+
+      - name: Upload Windows package artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudcaisson-windows-x86_64-${{ github.sha }}
+          path: dist/cloudcaisson-windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 14
