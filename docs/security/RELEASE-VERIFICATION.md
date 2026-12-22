@@ -1,54 +1,58 @@
 # Verifying CloudCaisson Releases
 
-## Current release status
+## Supported release platform
 
-CloudCaisson's supported product platform is **Windows 11 x86-64**. The release workflow has
-not yet been migrated to produce a Windows artifact.
+CloudCaisson's supported product platform is **Windows 11 x86-64**. The release workflow
+builds and packages the Windows CLI. It runs the sanitizer-enabled test suite before
+producing the release package.
 
-The existing workflow still produces a **Linux x86-64** CLI archive. That artifact is a
-legacy pipeline output and is **not a supported CloudCaisson product release**. Do not use
-its existence as evidence of Windows support. A Windows release must not be announced until
-Windows packaging, installation, and verification have been implemented and exercised.
+A version tag must point to a commit reachable from `main`. The workflow creates a **draft**
+GitHub release; a maintainer must inspect the artifact and its verification evidence before
+publishing it.
 
-The existing Linux workflow creates a draft GitHub release with checksums, keyless Sigstore
-signatures, an SPDX JSON source SBOM, and GitHub artifact attestations containing SLSA
-provenance. A maintainer must review all evidence before publishing any draft.
+## Release assets
 
-## Legacy Linux artifact contents
+For a release tagged `vX.Y.Z`, the workflow is expected to attach:
 
-For a legacy Linux release tagged `vX.Y.Z`:
-
-- `cloudcaisson-vX.Y.Z-linux-x86_64.tar.gz`: CLI archive, license, notice, and README.
+- `cloudcaisson-vX.Y.Z-windows-x86_64.zip`: Windows CLI package, containing `blackbox.exe`,
+  LICENSE, NOTICE, README, and required non-system LLVM-MinGW runtime DLLs.
 - `cloudcaisson-vX.Y.Z-source.spdx.json`: source-tree SBOM in SPDX JSON.
-- `SHA256SUMS`: archive checksum.
-- `*.sigstore.json`: Sigstore bundles for the archive, SBOM, and checksum file.
+- `SHA256SUMS`: SHA-256 checksums for the ZIP and source SBOM.
+- `*.sigstore.json`: keyless Sigstore bundles for the ZIP, SBOM, and checksum manifest.
 
-GitHub artifact attestations provide SLSA provenance for the release archive and source SBOM.
-The workflow builds on GitHub-hosted Ubuntu 24.04 and uses GitHub's OIDC identity; it does
-not use a long-lived signing key.
+GitHub artifact attestations provide build provenance for the Windows ZIP and source SBOM.
+Signing uses GitHub Actions OIDC and does not require a long-lived signing key.
 
-## Verify legacy Linux checksums
+The SBOM describes the source tree. It is not a complete inventory of every operating-system
+library, runtime DLL, or toolchain component in the packaged environment.
 
-Download the archive and `SHA256SUMS`, then run:
+## Verify checksums
 
-```sh
-sha256sum --check SHA256SUMS
+Download the ZIP, SBOM, and `SHA256SUMS` from the draft or published release. On Windows,
+verify the files with PowerShell:
+
+```powershell
+Get-FileHash .\cloudcaisson-vX.Y.Z-windows-x86_64.zip -Algorithm SHA256
+Get-FileHash .\cloudcaisson-vX.Y.Z-source.spdx.json -Algorithm SHA256
 ```
 
-## Verify legacy Sigstore signatures
+Compare each hash with the corresponding entry in `SHA256SUMS`. Alternatively, use
+`sha256sum --check SHA256SUMS` in an environment that provides GNU coreutils.
 
-Install the Cosign CLI, then verify the archive signature bundle:
+## Verify Sigstore signatures
+
+Install the Cosign CLI. Verify the Windows archive bundle:
 
 ```sh
 cosign verify-blob \
-  --bundle cloudcaisson-vX.Y.Z-linux-x86_64.tar.gz.sigstore.json \
+  --bundle cloudcaisson-vX.Y.Z-windows-x86_64.zip.sigstore.json \
   --certificate-identity-regexp '^https://github.com/seekumuran/cloudcaisson/.github/workflows/release.yml@refs/tags/v.*$' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-  cloudcaisson-vX.Y.Z-linux-x86_64.tar.gz
+  cloudcaisson-vX.Y.Z-windows-x86_64.zip
 ```
 
-Verify the SBOM and checksum file in the same way, replacing both the bundle path
-and the final input filename:
+Verify the SBOM and checksum manifest in the same way, replacing the bundle path and final
+input filename:
 
 ```sh
 cosign verify-blob \
@@ -64,33 +68,34 @@ cosign verify-blob \
   SHA256SUMS
 ```
 
-The identity check intentionally binds the signature to this repository's release workflow
-and a version tag. Do not remove or weaken it to make an unexpected signature verify.
+The identity check binds the signature to this repository's release workflow and a version
+tag. Do not remove or weaken it to make an unexpected signature verify.
 
-## Verify GitHub provenance attestations
+## Verify GitHub build provenance
 
-With GitHub CLI authenticated and updated:
+With GitHub CLI authenticated and updated, verify the ZIP and SBOM:
 
 ```sh
-gh attestation verify cloudcaisson-vX.Y.Z-linux-x86_64.tar.gz \
+gh attestation verify cloudcaisson-vX.Y.Z-windows-x86_64.zip \
   --repo seekumuran/cloudcaisson
 
 gh attestation verify cloudcaisson-vX.Y.Z-source.spdx.json \
   --repo seekumuran/cloudcaisson
 ```
 
-Inspect the verified predicate and confirm the repository, source ref, commit, workflow,
-and builder identity match the release you intended to inspect.
+Inspect the verified predicate and confirm the repository, source ref, commit, workflow, and
+builder identity match the release you intended to inspect.
 
-## Scope and limitations
+## Release review and limitations
 
-- The current workflow publishes a Linux x86-64 archive only; it is not a supported product
-  artifact under the Windows-only platform policy.
-- No Windows release artifact is currently produced by this workflow.
-- The SBOM describes the source tree. It is not yet a complete inventory of dynamically
-  loaded operating-system libraries or every toolchain component on the runner.
-- Provenance is generated by GitHub's build-provenance attestation action. It should not be
-  described as SLSA Build Level 3.
-- A valid signature proves that the artifact was signed by the stated workflow identity;
+- The workflow creates a draft release. Do not publish it until the package, checksums,
+  signatures, and attestations have been independently verified.
+- The package smoke test runs the extracted CLI with the compiler toolchain removed from
+  `PATH`; this checks that the bundled non-system runtime DLLs are sufficient for the
+  tested `--help` invocation. It is not a full installation or compatibility test.
+- A valid signature establishes that the artifact was signed by the stated workflow identity;
   it does not prove that the source is safe or that the build is bug-free.
-- Draft releases must be reviewed before publication. Do not publish an unverified release.
+- Provenance is generated by GitHub's build-provenance attestation action. This project does
+  not claim SLSA Build Level 3.
+- End-to-end signing and provenance must be confirmed from an actual successful tagged
+  workflow run before describing a specific release as verified.
