@@ -27,7 +27,9 @@ Security-sensitive changes should include a stated security requirement and trus
 
 The CI dependency archives are SHA-256 verified in CMake. This does not establish the provenance of the compiler, runner image, downloaded toolchain installers, or release binaries.
 
-The release workflow at `.github/workflows/release.yml` builds a Linux x86-64 CLI archive, generates a source SBOM in SPDX JSON, signs the archive, SBOM, and checksum file with keyless Sigstore, and creates GitHub build-provenance attestations for the archive and SBOM. It publishes these as a draft release for maintainer review.
+The release workflow at `.github/workflows/release.yml` targets the supported Windows 11 x86-64 product platform. It runs the Windows ASan/UBSan test suite, builds the Release CLI, packages and smoke-tests a Windows ZIP with required non-system runtime DLLs, generates an SPDX JSON source SBOM and SHA-256 checksums, signs the ZIP, SBOM, and checksum manifest with keyless Sigstore, and creates GitHub build-provenance attestations for the ZIP and SBOM. It publishes a draft release for maintainer review.
+
+The workflow's presence is implementation evidence, not proof that a particular release has completed successfully. End-to-end release assurance requires a successful version-tagged run, inspection of the generated assets, and independent verification of checksums, signatures, and attestations. The SBOM is a source-tree inventory and does not claim to enumerate every runtime DLL, operating-system library, or toolchain component.
 
 See [Release Verification](RELEASE-VERIFICATION.md) for exact verification commands and expected identity constraints.
 
