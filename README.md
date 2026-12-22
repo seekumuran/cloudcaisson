@@ -23,15 +23,23 @@ development, and release integrity.
 
 The Scorecard workflow and repository controls are intended to provide measurable evidence of
 security practices; they are not a certification or a claim that the project is vulnerability-free.
-Release signing, SBOM publication, and build provenance are tracked as follow-up release-engineering
-work and must not be considered complete until independently verified.
+Release signing, SBOM generation, and build-provenance generation are implemented in the
+tag-triggered release workflow. Do not describe a particular release as verified until a successful
+tagged run has produced the assets and their signatures and attestations have been independently
+verified. These controls are not a certification or a claim that the project is vulnerability-free.
 
 ## Release integrity
 
-Version-tagged releases are built through [the release workflow](.github/workflows/release.yml).
-The workflow creates a Linux x86-64 CLI archive, an SPDX JSON source SBOM, SHA-256 checksums,
-keyless Sigstore signature bundles, and GitHub build-provenance attestations. Releases are
-created as drafts for maintainer verification before publication.
+Version-tagged releases target **Windows 11 x86-64**, the supported CloudCaisson product
+platform. [The release workflow](.github/workflows/release.yml) runs the Windows sanitizer test
+suite, builds and smoke-tests a Windows CLI ZIP, generates an SPDX JSON source SBOM and SHA-256
+checksums, signs the ZIP, SBOM, and checksum manifest with keyless Sigstore, and creates GitHub
+build-provenance attestations for the ZIP and SBOM. Releases are created as drafts for maintainer
+verification before publication.
+
+The signing and provenance workflow is tag-triggered. Its end-to-end operation must be confirmed
+by a successful tagged run; implementation in the workflow alone is not evidence that a release
+has already been signed, attested, or published.
 
 See [Release Verification](docs/security/RELEASE-VERIFICATION.md) for checksum, signature,
 and provenance verification instructions and the current platform/assurance limitations.
@@ -57,7 +65,9 @@ Details of every module are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 ## Build and test
 
 Requirements: CMake 3.25+, Ninja, a C++20 compiler and Python 3.10+ (PyTorch only for the
-`bb_lm` model/training tests). Supported and tested in CI on every push:
+`bb_lm` model/training tests). **Windows 11 x86-64 is the supported product platform.**
+The following CI matrix describes engineering/build-test environments; it does not expand the
+supported product-platform commitment:
 
 | Platform | Compiler | Presets run in CI |
 | :--- | :--- | :--- |
@@ -101,9 +111,13 @@ cmake --preset dev
 cmake --build build -j && ctest --test-dir build -j "$(sysctl -n hw.ncpu)" --output-on-failure
 ```
 
-**Windows**: install LLVM-MinGW (UCRT), CMake and Ninja (e.g. with `winget`), then run the same
-preset commands from any shell with LLVM-MinGW's `bin` on `PATH`. ThreadSanitizer is not
-available on Windows targets.
+**Windows 11 x86-64 (supported product platform)**: install LLVM-MinGW (UCRT), CMake and Ninja
+(e.g. with `winget`), then run the same preset commands from a shell with LLVM-MinGW's `bin`
+on `PATH`. ThreadSanitizer is not available on Windows targets.
+
+Linux and macOS instructions and CI jobs are retained as engineering/test environments only;
+they are not supported CloudCaisson product deployment platforms. See
+[Platform Support](docs/PLATFORM-SUPPORT.md) for the authoritative support policy.
 
 GoogleTest and Google Benchmark are fetched at configure time (build-time only). Set
 `BLACKBOX_DEPS_CACHE=<dir>` to keep their SHA-256-verified archives across clean builds.
