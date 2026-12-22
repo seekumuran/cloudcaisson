@@ -78,7 +78,6 @@ jobs:
 
           # Bundle non-system DLL imports from LLVM-MinGW so users do not need the
           # compiler toolchain installed. Windows-provided DLLs remain OS dependencies.
-          $runtimeDir = Join-Path $package "runtime"
           $imports = & (Join-Path $env:LLVM_MINGW_BIN "llvm-objdump.exe") -p $exe |
             Select-String "DLL Name:" |
             ForEach-Object { ($_ -split "DLL Name:")[1].Trim() } |
@@ -89,8 +88,7 @@ jobs:
             if (-not (Test-Path $runtimeDll)) {
               throw "Non-system runtime dependency '$dll' was not found in the selected toolchain."
             }
-            New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
-            Copy-Item $runtimeDll $runtimeDir
+            Copy-Item $runtimeDll $package
           }
 
           @'
@@ -101,8 +99,7 @@ jobs:
           Usage:
             blackbox.exe --help
 
-          Place any files from the runtime directory beside blackbox.exe before
-          running if your environment does not search that directory automatically.
+          Required non-system runtime DLLs are bundled beside blackbox.exe.
           '@ | Set-Content -Encoding utf8 (Join-Path $package "README.txt")
 
           $zip = Join-Path $dist "cloudcaisson-windows-x86_64.zip"
